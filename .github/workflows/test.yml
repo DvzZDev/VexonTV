@@ -2,7 +2,7 @@ name: tests
 
 on:
     push:
-        branches: [main]
+        branches: [main, v2]
     pull_request:
 
 jobs:
@@ -16,4 +16,5 @@ jobs:
                   node-version: 22
                   cache: pnpm
             - run: pnpm install --frozen-lockfile
-            - run: pnpm test
+            - run: pnpm check
+            - run: pnpm build:wgt

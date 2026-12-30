@@ -1,7 +1,9 @@
 node_modules/
 dist/
 vendor/
+coverage/
 *.md
+*.wgt
 package-lock.json
 pnpm-lock.yaml
 pnpm-workspace.yaml

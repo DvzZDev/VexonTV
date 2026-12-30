@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-	id="http://vexontv.local/VexonTV" version="1.0.0" viewmodes="maximized">
+	id="http://vexontv.local/VexonTV" version="2.0.0" viewmodes="maximized">
 	<tizen:application id="ts9k4m2w8p.VexonTV" package="ts9k4m2w8p" required_version="2.3" />
 	<content src="index.html" />
 	<name>VexonTV</name>

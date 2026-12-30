@@ -3,28 +3,36 @@ import os
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FILES = ['config.xml', 'index.html', 'icon.png', 'brand.png']
-DIRS = ['css', 'js', 'vendor']
+DIST = os.path.join(ROOT, 'dist')
+ASSETS = ['config.xml', 'icon.png', 'brand.png']
+OUTPUT = 'VexonTV.wgt'
+
 
 def main():
-    entries = list(FILES)
-    for folder in DIRS:
-        for dirpath, _, names in os.walk(os.path.join(ROOT, folder)):
-            for name in sorted(names):
-                if name.startswith('.'):
-                    continue
-                entries.append(os.path.relpath(os.path.join(dirpath, name), ROOT))
+    if not os.path.isfile(os.path.join(DIST, 'index.html')):
+        raise SystemExit('missing dist/index.html; run `pnpm build` first')
 
-    for entry in entries:
-        if not os.path.exists(os.path.join(ROOT, entry)):
-            raise SystemExit('missing ' + entry)
+    entries = []
+    for folder in ASSETS:
+        if not os.path.isfile(os.path.join(ROOT, folder)):
+            raise SystemExit('missing ' + folder)
+        entries.append((os.path.join(ROOT, folder), folder))
 
-    out = os.path.join(ROOT, 'dist', 'VexonTV.wgt')
-    os.makedirs(os.path.dirname(out), exist_ok=True)
+    for dirpath, _, names in os.walk(DIST):
+        for name in sorted(names):
+            if name.startswith('.') or name == OUTPUT:
+                continue
+            path = os.path.join(dirpath, name)
+            arcname = os.path.relpath(path, DIST)
+            entries.append((path, arcname.replace(os.sep, '/')))
+
+    out = os.path.join(DIST, OUTPUT)
+    os.makedirs(DIST, exist_ok=True)
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as archive:
-        for entry in entries:
-            archive.write(os.path.join(ROOT, entry), entry.replace(os.sep, '/'))
+        for path, arcname in entries:
+            archive.write(path, arcname)
     print('%s  %.2f MB  (%d files)' % (out, os.path.getsize(out) / 1048576, len(entries)))
+
 
 if __name__ == '__main__':
     main()
