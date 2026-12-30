@@ -10,20 +10,29 @@ import {
     playError,
     playingItem,
     playStatus,
+    previewActive,
+    previewError,
+    previewItem,
+    previewStatus,
     previousItem,
     recallPrevious,
     resetPlaybackState,
+    startPreview,
+    stopPreview,
     zap,
     zapPosition,
     zapQueue,
 } from "./playback"
 import { player } from "./player"
+import { activeRoute } from "./routes"
 import { channelsBySource, resetSourcesState, sources } from "./sources"
 
 vi.mock("./player", () => ({
     player: {
         play: vi.fn(),
         stop: vi.fn(),
+        setRect: vi.fn(),
+        clearRect: vi.fn(),
         setDisplayMethod: vi.fn(),
         hardware: vi.fn(() => false),
     },
@@ -51,6 +60,7 @@ describe("playback", () => {
         resetLibraryState()
         resetSourcesState()
         resetPlaybackState()
+        activeRoute.value = "home"
         sources.value = [{ id: "s1", name: "Main", kind: "m3u", source: "url" }]
         channelsBySource.value = { s1: [ch1, ch2] }
     })
@@ -184,5 +194,83 @@ describe("playback", () => {
 
         resetPlaybackState()
         expect(zapPosition.value).toBeNull()
+    })
+
+    it("starts and stops live preview and promotes the same previewing channel without restarting", async () => {
+        const rect = { x: 700, y: 0, w: 1220, h: 1080 }
+        startPreview(
+            "s1",
+            ch1,
+            [
+                { sourceId: "s1", channel: ch1 },
+                { sourceId: "s1", channel: ch2 },
+            ],
+            rect,
+        )
+        await Promise.resolve()
+
+        expect(previewItem.value?.channel.name).toBe("One")
+        expect(previewActive.value).toBe(true)
+        expect(previewStatus.value).toBe("opening")
+        expect(document.body.classList.contains("previewing")).toBe(true)
+        expect(playingItem.value).toBeNull()
+        expect(player.play).toHaveBeenCalledWith("http://tv.test/1.ts", rect)
+
+        handlePlayStarted()
+        expect(previewStatus.value).toBe("playing")
+
+        // Promoting the same playing preview transitions straight to fullscreen
+        vi.mocked(player.play).mockClear()
+        playChannel("s1", ch1)
+        expect(playingItem.value?.channel.name).toBe("One")
+        expect(playStatus.value).toBe("playing")
+        expect(previewActive.value).toBe(false)
+        expect(document.body.classList.contains("previewing")).toBe(false)
+        expect(document.body.classList.contains("playing")).toBe(true)
+        expect(player.play).not.toHaveBeenCalled()
+
+        exitPlayer()
+
+        // Preview error handling routes to previewError when fullscreen is closed
+        startPreview("s1", ch2, undefined, rect)
+        await Promise.resolve()
+        handlePlayError("Offline")
+        expect(previewStatus.value).toBe("error")
+        expect(previewError.value).toBe("Offline")
+
+        stopPreview()
+        expect(previewActive.value).toBe(false)
+        expect(previewStatus.value).toBe("idle")
+        expect(document.body.classList.contains("previewing")).toBe(false)
+        expect(player.stop).toHaveBeenCalled()
+    })
+
+    it("keeps the playing channel in preview when exiting fullscreen from Live TV", async () => {
+        activeRoute.value = "tv"
+        playChannel("s1", ch1)
+        await Promise.resolve()
+        handlePlayStarted()
+        expect(playingItem.value?.channel.name).toBe("One")
+        expect(playStatus.value).toBe("playing")
+
+        vi.mocked(player.stop).mockClear()
+        exitPlayer()
+
+        expect(playingItem.value).toBeNull()
+        expect(previewItem.value?.channel.name).toBe("One")
+        expect(previewActive.value).toBe(true)
+        expect(previewStatus.value).toBe("playing")
+        expect(document.body.classList.contains("playing")).toBe(false)
+        expect(document.body.classList.contains("previewing")).toBe(true)
+        expect(player.stop).not.toHaveBeenCalled()
+
+        // Errored streams stop cleanly instead of staying in preview
+        playChannel("s1", ch2)
+        await Promise.resolve()
+        handlePlayError("Stream down")
+        exitPlayer()
+        expect(previewActive.value).toBe(false)
+        expect(document.body.classList.contains("previewing")).toBe(false)
+        expect(player.stop).toHaveBeenCalled()
     })
 })

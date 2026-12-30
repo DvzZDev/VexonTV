@@ -11,12 +11,14 @@ body {
     font-family: var(--font-sans, "Geist", "SamsungOne", "Samsung Sans", system-ui, sans-serif);
 }
 
-/* AVPlay paints its own video plane; the page must stay transparent underneath. */
-body.playing {
+/* AVPlay paints its own video plane; keep the page transparent underneath. */
+body.playing,
+body[data-hardware="true"].previewing {
     background: transparent;
 }
 
-body.playing #backdrop {
+body.playing #backdrop,
+body[data-hardware="true"].previewing #backdrop {
     display: none;
 }
 
@@ -45,11 +47,35 @@ body.playing #backdrop {
     pointer-events: none;
 }
 
-body[data-display="stretch"] #videoPlayer {
+/* On web/dev (no AVPlay hardware), float the 16:9 preview above #backdrop with soft feathered edges. */
+body:not([data-hardware="true"]).previewing:not(.playing) #videoPlayer {
+    z-index: 2;
+    left: var(--preview-left, 50%);
+    top: var(--preview-top, 18%);
+    right: auto;
+    bottom: auto;
+    width: var(--preview-width, 50%);
+    height: var(--preview-height, 56%);
+    background: transparent;
+    object-fit: contain;
+    object-position: center center;
+    -webkit-mask-image:
+        linear-gradient(90deg, transparent 0%, #000 18%, #000 100%),
+        linear-gradient(180deg, transparent 0%, #000 14%, #000 84%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image:
+        linear-gradient(90deg, transparent 0%, #000 18%, #000 100%),
+        linear-gradient(180deg, transparent 0%, #000 14%, #000 84%, transparent 100%);
+    mask-composite: intersect;
+}
+
+body[data-display="stretch"]:not(.previewing) #videoPlayer,
+body.playing[data-display="stretch"] #videoPlayer {
     object-fit: fill;
 }
 
-body[data-display="crop"] #videoPlayer {
+body[data-display="crop"]:not(.previewing) #videoPlayer,
+body.playing[data-display="crop"] #videoPlayer {
     object-fit: cover;
 }
 

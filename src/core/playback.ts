@@ -1,9 +1,10 @@
 import { computed, signal } from "@preact/signals"
-import type { Channel, Program } from "../types/domain"
+import type { Channel, PlayerRect, Program } from "../types/domain"
 import { api } from "./api"
 import { closeModalFocus, openModalFocus } from "./focus"
 import { channelKey, recordRecent, syncDisplayMethod } from "./library"
 import { player } from "./player"
+import { activeRoute } from "./routes"
 import { channelsBySource, sources } from "./sources"
 
 export type PlayStatus = "idle" | "opening" | "playing" | "error"
@@ -15,6 +16,10 @@ export interface PlayableItem {
 
 export const previewItem = signal<PlayableItem | null>(null)
 export const previewPrograms = signal<Program[]>([])
+export const previewActive = signal<boolean>(false)
+export const previewStatus = signal<PlayStatus>("idle")
+export const previewError = signal<string | null>(null)
+export const previewStageLeft = signal<number>(0)
 export const playingItem = signal<PlayableItem | null>(null)
 export const previousItem = signal<PlayableItem | null>(null)
 export const playStatus = signal<PlayStatus>("idle")
@@ -30,10 +35,15 @@ export const isPlayerOpen = computed<boolean>(() => playingItem.value !== null)
 const EPG_REFRESH_MS = 30000
 
 let previewEpgSeq = 0
-let playSeq = 0
+let streamToken = 0
+let epgSeq = 0
 let stopDevRef: (() => void) | null = null
 let epgTimer: ReturnType<typeof setInterval> | null = null
 let reconnectUsed = false
+let previewReconnectUsed = false
+let activeResolvedUrl: string | null = null
+let lastPreviewRect: PlayerRect | null = null
+let savedPreviewCss: { left: string; top: string; width: string; height: string } | null = null
 
 export function stopDevPlayback(): void {
     stopDevRef?.()
@@ -60,6 +70,36 @@ export function isSameChannel(
     channel: Channel,
 ): boolean {
     return sameItem(item, { sourceId, channel })
+}
+
+function snapshotPreviewCssRect(): void {
+    if (typeof document === "undefined") return
+    const rootStyle = document.documentElement.style
+    const left = rootStyle.getPropertyValue("--preview-left")
+    const top = rootStyle.getPropertyValue("--preview-top")
+    const width = rootStyle.getPropertyValue("--preview-width")
+    const height = rootStyle.getPropertyValue("--preview-height")
+    if (left && top && width && height) {
+        savedPreviewCss = { left, top, width, height }
+    }
+}
+
+function restorePreviewCssRect(): void {
+    if (typeof document === "undefined" || !savedPreviewCss) return
+    const rootStyle = document.documentElement.style
+    rootStyle.setProperty("--preview-left", savedPreviewCss.left)
+    rootStyle.setProperty("--preview-top", savedPreviewCss.top)
+    rootStyle.setProperty("--preview-width", savedPreviewCss.width)
+    rootStyle.setProperty("--preview-height", savedPreviewCss.height)
+}
+
+export function clearPreviewCssRect(): void {
+    if (typeof document === "undefined") return
+    const rootStyle = document.documentElement.style
+    rootStyle.removeProperty("--preview-left")
+    rootStyle.removeProperty("--preview-top")
+    rootStyle.removeProperty("--preview-width")
+    rootStyle.removeProperty("--preview-height")
 }
 
 export function setPreview(sourceId: string, channel: Channel, queue?: PlayableItem[]): void {
@@ -103,21 +143,37 @@ function fetchPlayingEpg(url: string, seq: number): void {
     void api
         .loadNowPlaying(url)
         .then((list) => {
-            if (seq !== playSeq) return
+            if (seq !== epgSeq) return
             const items = list ?? []
             nowProgram.value = items[0] ?? null
             nextProgram.value = items[1] ?? null
         })
         .catch(() => {
-            if (seq !== playSeq) return
+            if (seq !== epgSeq) return
             nowProgram.value = null
             nextProgram.value = null
         })
 }
 
-function startStream(item: PlayableItem, seq: number): void {
+function startPlayingEpg(url: string): void {
+    clearEpgTimer()
+    const seq = ++epgSeq
+    fetchPlayingEpg(url, seq)
+    epgTimer = setInterval(() => fetchPlayingEpg(url, seq), EPG_REFRESH_MS)
+}
+
+function unmuteVideoIfNeeded(): void {
+    if (typeof document === "undefined") return
+    const videoEl = document.getElementById("videoPlayer") as HTMLVideoElement | null
+    if (videoEl && videoEl.muted) {
+        videoEl.muted = false
+    }
+}
+
+function startStream(item: PlayableItem, token: number, previewRect?: PlayerRect | null): void {
     clearEpgTimer()
     stopDevPlayback()
+    activeResolvedUrl = null
     const source = sources.value.find((s) => s.id === item.sourceId)
     const resolve =
         !item.channel.url && source?.kind === "stalker"
@@ -126,53 +182,124 @@ function startStream(item: PlayableItem, seq: number): void {
 
     resolve
         .then((url) => {
-            if (seq !== playSeq) return
+            if (token !== streamToken) return
             if (!url) throw new Error("No stream address available")
+            activeResolvedUrl = url
             syncDisplayMethod()
+            const isPreview = previewRect !== undefined && playingItem.value === null
             if (import.meta.env.DEV && import.meta.env.MODE !== "test" && !player.hardware()) {
                 const videoEl = document.getElementById("videoPlayer") as HTMLVideoElement | null
                 if (videoEl) {
                     activeEngineLabel.value = "Web"
                     void import("./devPlayer")
                         .then((mod) => {
-                            if (seq !== playSeq) return
+                            if (token !== streamToken) return
                             stopDevRef = mod.stopDevEngine
                             mod.playWithDevEngine(url, videoEl, {
                                 onStart: () => {
-                                    if (seq !== playSeq) return
+                                    if (token !== streamToken) return
                                     handlePlayStarted()
                                 },
                                 onError: (msg) => {
-                                    if (seq !== playSeq) return
+                                    if (token !== streamToken) return
                                     handlePlayError(msg)
                                 },
+                                onEnd: () => {
+                                    if (token !== streamToken) return
+                                    handlePlayEnded()
+                                },
                                 onEngine: (label) => {
-                                    if (seq !== playSeq) return
+                                    if (token !== streamToken) return
                                     activeEngineLabel.value = label
                                 },
                             })
                         })
                         .catch((error: unknown) => {
-                            if (seq !== playSeq) return
+                            if (token !== streamToken) return
                             const message = error instanceof Error ? error.message : String(error)
                             handlePlayError(message)
                         })
                 } else {
                     activeEngineLabel.value = null
-                    player.play(url)
+                    if (isPreview && previewRect) player.play(url, previewRect)
+                    else player.play(url)
                 }
             } else {
                 activeEngineLabel.value = null
-                player.play(url)
+                if (isPreview && previewRect) player.play(url, previewRect)
+                else player.play(url)
             }
-            fetchPlayingEpg(url, seq)
-            epgTimer = setInterval(() => fetchPlayingEpg(url, seq), EPG_REFRESH_MS)
+            if (playingItem.value !== null) {
+                startPlayingEpg(url)
+            }
         })
         .catch((error: unknown) => {
-            if (seq !== playSeq) return
+            if (token !== streamToken) return
             const message = error instanceof Error ? error.message : String(error)
             handlePlayError(message)
         })
+}
+
+export function startPreview(
+    sourceId: string,
+    channel: Channel,
+    queue?: PlayableItem[],
+    rect?: PlayerRect | null,
+): void {
+    if (playingItem.value !== null) return
+    setPreview(sourceId, channel, queue)
+    lastPreviewRect = rect ?? lastPreviewRect
+    previewReconnectUsed = false
+    previewActive.value = true
+    previewStatus.value = "opening"
+    previewError.value = null
+    document.body.classList.add("previewing")
+
+    const token = ++streamToken
+    startStream({ sourceId, channel }, token, lastPreviewRect ?? null)
+}
+
+export function updatePreviewRect(rect: PlayerRect | null): void {
+    lastPreviewRect = rect
+    if (!previewActive.value || playingItem.value !== null || !rect) return
+    if (player.hardware()) {
+        player.setRect?.(rect)
+    }
+}
+
+export function stopPreview(clearItem = false): void {
+    if (playingItem.value !== null) {
+        previewActive.value = false
+        previewStatus.value = "idle"
+        previewError.value = null
+        document.body.classList.remove("previewing")
+        if (clearItem) {
+            previewItem.value = null
+            previewPrograms.value = []
+        }
+        return
+    }
+    const wasActive = previewActive.value
+    streamToken++
+    previewReconnectUsed = false
+    activeResolvedUrl = null
+    lastPreviewRect = null
+    savedPreviewCss = null
+    previewActive.value = false
+    previewStatus.value = "idle"
+    previewError.value = null
+    previewStageLeft.value = 0
+    document.body.classList.remove("previewing")
+    clearPreviewCssRect()
+    if (clearItem) {
+        previewItem.value = null
+        previewPrograms.value = []
+    }
+    if (wasActive) {
+        stopDevPlayback()
+        player.clearRect?.()
+        player.stop()
+    }
 }
 
 export function playChannel(sourceId: string, channel: Channel, queue?: PlayableItem[]): void {
@@ -186,22 +313,65 @@ export function playChannel(sourceId: string, channel: Channel, queue?: Playable
               ? zapQueue.value
               : buildFallbackQueue(sourceId, channel)
 
+    const canPromotePreview =
+        !wasOpen &&
+        previewActive.value &&
+        sameItem(previewItem.value, item) &&
+        (previewStatus.value === "playing" || previewStatus.value === "opening")
+
     if (prev && !sameItem(prev, item)) previousItem.value = prev
     reconnectUsed = false
+    previewReconnectUsed = false
     zapQueue.value = nextQueue
     playingItem.value = item
     previewItem.value = item
-    playStatus.value = "opening"
     playError.value = null
-    nowProgram.value = null
-    nextProgram.value = null
     recordRecent(sourceId, channel)
 
+    if (canPromotePreview) {
+        const promotedStatus = previewStatus.value === "playing" ? "playing" : "opening"
+        previewActive.value = false
+        previewStatus.value = "idle"
+        previewError.value = null
+        playStatus.value = promotedStatus
+        nowProgram.value = previewPrograms.value[0] ?? null
+        nextProgram.value = previewPrograms.value[1] ?? null
+        document.body.classList.remove("previewing")
+        document.body.classList.add("playing")
+        snapshotPreviewCssRect()
+        clearPreviewCssRect()
+        unmuteVideoIfNeeded()
+        player.clearRect?.()
+        if (player.hardware()) {
+            player.setRect?.()
+        }
+        openModalFocus()
+        const url = activeResolvedUrl || item.channel.url
+        if (url) startPlayingEpg(url)
+        return
+    }
+
+    previewActive.value = false
+    previewStatus.value = "idle"
+    previewError.value = null
+    previewStageLeft.value = 0
+    if (activeRoute.value === "tv") {
+        snapshotPreviewCssRect()
+    } else {
+        lastPreviewRect = null
+        savedPreviewCss = null
+    }
+    playStatus.value = "opening"
+    nowProgram.value = null
+    nextProgram.value = null
+    document.body.classList.remove("previewing")
     document.body.classList.add("playing")
+    clearPreviewCssRect()
+    player.clearRect?.()
     if (!wasOpen) openModalFocus()
 
-    const seq = ++playSeq
-    startStream(item, seq)
+    const token = ++streamToken
+    startStream(item, token)
 }
 
 export function zap(step: 1 | -1): boolean {
@@ -223,8 +393,8 @@ export function retryPlay(): void {
     reconnectUsed = false
     playStatus.value = "opening"
     playError.value = null
-    const seq = ++playSeq
-    startStream(current, seq)
+    const token = ++streamToken
+    startStream(current, token)
 }
 
 export function recallPrevious(): boolean {
@@ -236,45 +406,120 @@ export function recallPrevious(): boolean {
 }
 
 export function exitPlayer(): void {
-    playSeq++
+    const current = playingItem.value
+    const keepInPreview =
+        activeRoute.value === "tv" && current !== null && playStatus.value !== "error"
+
+    epgSeq++
     clearEpgTimer()
     zapOpen.value = false
+
+    if (keepInPreview) {
+        const promotedStatus: PlayStatus = playStatus.value === "playing" ? "playing" : "opening"
+        const programs = [nowProgram.value, nextProgram.value].filter(
+            (program): program is Program => program !== null,
+        )
+        playingItem.value = null
+        previewItem.value = current
+        previewPrograms.value = programs
+        previewActive.value = true
+        previewStatus.value = promotedStatus
+        previewError.value = null
+        playStatus.value = "idle"
+        playError.value = null
+        nowProgram.value = null
+        nextProgram.value = null
+        reconnectUsed = false
+        previewReconnectUsed = false
+        // Restore preview geometry and add .previewing before removing .playing to prevent a shift/z-index flash.
+        restorePreviewCssRect()
+        if (player.hardware() && lastPreviewRect) {
+            player.setRect?.(lastPreviewRect)
+        }
+        document.body.classList.add("previewing")
+        document.body.classList.remove("playing")
+        closeModalFocus()
+        return
+    }
+
+    streamToken++
     playingItem.value = null
+    previewActive.value = false
+    previewStatus.value = "idle"
+    previewError.value = null
+    previewStageLeft.value = 0
     playStatus.value = "idle"
     playError.value = null
     nowProgram.value = null
     nextProgram.value = null
+    activeResolvedUrl = null
+    lastPreviewRect = null
+    savedPreviewCss = null
     reconnectUsed = false
+    previewReconnectUsed = false
     stopDevPlayback()
+    player.clearRect?.()
     player.stop()
+    clearPreviewCssRect()
+    document.body.classList.remove("previewing")
     document.body.classList.remove("playing")
     closeModalFocus()
 }
 
 export function handlePlayStarted(): void {
-    if (!playingItem.value || playStatus.value === "error" || playStatus.value === "idle") return
-    playStatus.value = "playing"
-    playError.value = null
+    if (playingItem.value) {
+        if (playStatus.value === "error" || playStatus.value === "idle") return
+        playStatus.value = "playing"
+        playError.value = null
+        return
+    }
+    if (previewActive.value) {
+        if (previewStatus.value === "error" || previewStatus.value === "idle") return
+        previewStatus.value = "playing"
+        previewError.value = null
+    }
 }
 
 export function handlePlayEnded(): void {
     const current = playingItem.value
-    if (!current || playStatus.value === "error") return
-    if (!reconnectUsed) {
-        reconnectUsed = true
-        playStatus.value = "opening"
-        playError.value = null
-        const seq = ++playSeq
-        startStream(current, seq)
+    if (current) {
+        if (playStatus.value === "error") return
+        if (!reconnectUsed) {
+            reconnectUsed = true
+            playStatus.value = "opening"
+            playError.value = null
+            const token = ++streamToken
+            startStream(current, token)
+            return
+        }
+        handlePlayError("Stream ended")
         return
     }
-    handlePlayError("Stream ended")
+    const preview = previewItem.value
+    if (previewActive.value && preview) {
+        if (previewStatus.value === "error") return
+        if (!previewReconnectUsed) {
+            previewReconnectUsed = true
+            previewStatus.value = "opening"
+            previewError.value = null
+            const token = ++streamToken
+            startStream(preview, token, lastPreviewRect ?? null)
+            return
+        }
+        handlePlayError("Stream ended")
+    }
 }
 
 export function handlePlayError(message: string): void {
-    if (!playingItem.value) return
-    playStatus.value = "error"
-    playError.value = message || "Could not open the channel"
+    if (playingItem.value) {
+        playStatus.value = "error"
+        playError.value = message || "Could not open the channel"
+        return
+    }
+    if (previewActive.value) {
+        previewStatus.value = "error"
+        previewError.value = message || "Could not open the channel"
+    }
 }
 
 export function formatProgramClock(value?: string): string {
@@ -293,12 +538,21 @@ export function programProgress(program?: Program | null): number | null {
 }
 
 export function resetPlaybackState(): void {
-    playSeq++
+    streamToken++
+    epgSeq++
     previewEpgSeq++
     clearEpgTimer()
     reconnectUsed = false
+    previewReconnectUsed = false
+    activeResolvedUrl = null
+    lastPreviewRect = null
+    savedPreviewCss = null
     previewItem.value = null
     previewPrograms.value = []
+    previewActive.value = false
+    previewStatus.value = "idle"
+    previewError.value = null
+    previewStageLeft.value = 0
     playingItem.value = null
     previousItem.value = null
     playStatus.value = "idle"
@@ -308,5 +562,7 @@ export function resetPlaybackState(): void {
     nowProgram.value = null
     nextProgram.value = null
     stopDevPlayback()
+    clearPreviewCssRect()
+    document.body.classList.remove("previewing")
     document.body.classList.remove("playing")
 }
