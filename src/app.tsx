@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { AddSourceModal, type AddTab } from "./components/AddSourceModal"
 import { Backdrop } from "./components/Backdrop"
+import { PlayerOverlay } from "./components/PlayerOverlay"
 import { Sidebar } from "./components/Sidebar"
 import {
     focusContent,
@@ -10,10 +11,13 @@ import {
     sidebarPinned,
     syncSidebarToRoute,
 } from "./core/focus"
+import { initLibrary } from "./core/library"
+import { handlePlayError, handlePlayStarted, isPlayerOpen } from "./core/playback"
 import { player } from "./core/player"
 import { activeRoute, navigate } from "./core/routes"
 import { initSources, sources } from "./core/sources"
 import { cn } from "./lib/cn"
+import { LiveTvScreen } from "./screens/LiveTvScreen"
 import { PlaceholderScreen } from "./screens/PlaceholderScreen"
 import { SettingsScreen } from "./screens/SettingsScreen"
 import { SourcesScreen } from "./screens/SourcesScreen"
@@ -27,6 +31,7 @@ export function App() {
 
     useEffect(() => {
         initTheme()
+        initLibrary()
         initSources()
         const initialRoute = sources.value.length === 0 ? "sources" : "home"
         navigate(initialRoute)
@@ -34,7 +39,12 @@ export function App() {
     }, [])
 
     useEffect(() => {
-        if (videoRef.current) player.init(videoRef.current, {})
+        if (videoRef.current) {
+            player.init(videoRef.current, {
+                onStart: handlePlayStarted,
+                onError: handlePlayError,
+            })
+        }
         window.addEventListener("keydown", handleRemoteKey)
         return () => {
             window.removeEventListener("keydown", handleRemoteKey)
@@ -52,6 +62,7 @@ export function App() {
     }
 
     const route = activeRoute.value
+    const playing = isPlayerOpen.value
     const drawerDimming = sidebarExpanded.value && !sidebarPinned.value
 
     return (
@@ -70,7 +81,14 @@ export function App() {
                 class="fixed inset-0 h-full w-full pointer-events-none"
             />
             <Backdrop />
-            <div id="shell" class="relative z-10 flex h-full w-full overflow-hidden bg-transparent">
+            <div
+                id="shell"
+                hidden={playing}
+                class={cn(
+                    "relative z-10 flex h-full w-full overflow-hidden bg-transparent",
+                    playing && "hidden",
+                )}
+            >
                 <Sidebar />
                 <main
                     onClick={() => {
@@ -88,6 +106,8 @@ export function App() {
                     <div key={route} class="tv-page-in h-full w-full">
                         {route === "sources" ? (
                             <SourcesScreen onOpenAdd={openAddModal} />
+                        ) : route === "tv" ? (
+                            <LiveTvScreen />
                         ) : route === "settings" ? (
                             <SettingsScreen />
                         ) : (
@@ -96,6 +116,7 @@ export function App() {
                     </div>
                 </main>
             </div>
+            {playing && <PlayerOverlay />}
             <AddSourceModal open={addOpen} initialTab={addTab} onClose={closeAddModal} />
         </div>
     )

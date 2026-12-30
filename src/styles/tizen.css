@@ -44,6 +44,14 @@ body.playing #backdrop {
     pointer-events: none;
 }
 
+body[data-display="stretch"] #videoPlayer {
+    object-fit: fill;
+}
+
+body[data-display="crop"] #videoPlayer {
+    object-fit: cover;
+}
+
 #avPlayer[hidden],
 #videoPlayer[hidden] {
     display: none;

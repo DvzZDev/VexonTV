@@ -8,6 +8,7 @@ vi.mock("./core/player", () => ({
     player: {
         init: vi.fn(),
         stop: vi.fn(),
+        setDisplayMethod: vi.fn(),
         hardware: vi.fn(() => false),
     },
 }))
