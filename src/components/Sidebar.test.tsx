@@ -32,12 +32,12 @@ describe("Sidebar", () => {
         resetState()
     })
 
-    it("renders the brand logo and all five nav items expanded", () => {
+    it("renders the brand logo and all four nav items expanded", () => {
         const { container, getByText } = render(<Sidebar />)
 
         expect(container.querySelector('img[alt="VexonTV"]')).not.toBeNull()
 
-        for (const label of ["Home", "Live TV", "Search", "Sources", "Settings"]) {
+        for (const label of ["Home", "Live TV", "Sources", "Settings"]) {
             expect(getByText(label)).not.toBeNull()
         }
 

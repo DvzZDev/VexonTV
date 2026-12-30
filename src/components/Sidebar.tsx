@@ -1,5 +1,5 @@
 import type { JSX } from "preact"
-import { Home, Layers, Search, Settings, Tv } from "lucide-preact"
+import { Home, Layers, Settings, Tv } from "lucide-preact"
 import {
     focusContent,
     focusZone,
@@ -25,7 +25,6 @@ import { activeThemeMeta } from "../theme/themes"
 const NAV_ICONS: Record<RouteId, typeof Home> = {
     home: Home,
     tv: Tv,
-    search: Search,
     sources: Layers,
     settings: Settings,
 }

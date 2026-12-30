@@ -47,17 +47,11 @@ describe("focus engine", () => {
         document.body.innerHTML = ""
     })
 
-    it("exposes 4 main routes and 1 footer route", () => {
-        expect(MAIN_NAV_ITEMS).toHaveLength(4)
+    it("exposes 3 main routes and 1 footer route", () => {
+        expect(MAIN_NAV_ITEMS).toHaveLength(3)
         expect(FOOTER_NAV_ITEMS).toHaveLength(1)
-        expect(NAV_ITEMS).toHaveLength(5)
-        expect(NAV_ITEMS.map((item) => item.id)).toEqual([
-            "home",
-            "tv",
-            "search",
-            "sources",
-            "settings",
-        ])
+        expect(NAV_ITEMS).toHaveLength(4)
+        expect(NAV_ITEMS.map((item) => item.id)).toEqual(["home", "tv", "sources", "settings"])
         expect(FOOTER_NAV_ITEMS[0].id).toBe("settings")
         expect(FOOTER_NAV_ITEMS[0].section).toBe("footer")
         expect(MAIN_NAV_ITEMS.every((item) => item.section === "main")).toBe(true)
@@ -80,36 +74,36 @@ describe("focus engine", () => {
     })
 
     it("moves sidebar highlight with up/down without switching route until select", () => {
-        expect(sidebarIndex.value).toBe(3)
+        expect(sidebarIndex.value).toBe(2)
         expect(activeRoute.value).toBe("sources")
 
         const downEvent = press("ArrowDown", 40)
         expect(downEvent.defaultPrevented).toBe(true)
-        expect(sidebarIndex.value).toBe(4)
+        expect(sidebarIndex.value).toBe(3)
         expect(activeRoute.value).toBe("sources")
 
         press("ArrowDown", 40)
-        expect(sidebarIndex.value).toBe(4)
+        expect(sidebarIndex.value).toBe(3)
         expect(activeRoute.value).toBe("sources")
 
         press("ArrowUp", 38)
         press("ArrowUp", 38)
-        expect(sidebarIndex.value).toBe(2)
+        expect(sidebarIndex.value).toBe(1)
         expect(activeRoute.value).toBe("sources")
 
         press("Enter", 13)
-        expect(activeRoute.value).toBe("search")
+        expect(activeRoute.value).toBe("tv")
         expect(focusZone.value).toBe("content")
 
         focusSidebar()
         sidebarIndex.value = 0
         press("ArrowUp", 38)
         expect(sidebarIndex.value).toBe(0)
-        expect(activeRoute.value).toBe("search")
+        expect(activeRoute.value).toBe("tv")
 
         press("ArrowRight", 39)
-        expect(activeRoute.value).toBe("search")
-        expect(sidebarIndex.value).toBe(2)
+        expect(activeRoute.value).toBe("tv")
+        expect(sidebarIndex.value).toBe(1)
         expect(focusZone.value).toBe("content")
     })
 
@@ -194,7 +188,7 @@ describe("focus engine", () => {
             index: 4,
             subIndex: 1,
         })
-        expect(getContentFocus("search", fallback)).toEqual(fallback)
+        expect(getContentFocus("sources", fallback)).toEqual(fallback)
     })
 
     it("blurs text inputs on back and up/down, keeps caret movement native", () => {
@@ -230,10 +224,10 @@ describe("focus engine", () => {
     })
 
     it("syncs sidebar index to a route", () => {
-        syncSidebarToRoute("search")
-        expect(sidebarIndex.value).toBe(2)
+        syncSidebarToRoute("tv")
+        expect(sidebarIndex.value).toBe(1)
         syncSidebarToRoute("settings")
-        expect(sidebarIndex.value).toBe(4)
+        expect(sidebarIndex.value).toBe(3)
     })
 
     it("handles Tizen XF86Back and legacy keyCode back keys", () => {
