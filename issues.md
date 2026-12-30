@@ -1,0 +1,16 @@
+1. #5 — Máximo 3 sources · trivial
+Causa: js/ui/kit.js:317 → const sources = store.state.lists.slice(0, 3). El rail solo pinta las 3 primeras; la 4ª existe pero nunca se dibuja. Ese "sources tab" es el bloque Sources del rail, visible en Favoritos.
+Arreglo: quitar el slice, y dar scroll al bloque (.rail-block: overflow-y: auto; flex: 1; min-height: 0) porque tv.reveal() ya sabe desplazar contenedores con overflow. ~10 líneas, sin lógica nueva.
+2. #7 — CH UP/DOWN muertos en el primer canal · fácil
+Causa encontrada: al estrenar, el preview reproduce con store.zapChannels() (js/ui/screens/tv.js:251), que filtra por state.zapCategory, y ese campo vale "" hasta que abres el panel de zapping. Resultado: state.zapping = [channel] y zap() sale en la guarda zapping.length < 2 (js/store.js:1061). Abres el panel una vez (LEFT) → zapCategory ya tiene valor → y "de repente funciona". Cuadra al 100% con tu reporte.
+Arreglo: pasar la lista de la categoría que estás viendo, o fallback en play() por grupo/fuente. ~5 líneas + test. Necesita tu visto bueno en TV.
+3. #3 — Doble OK para fullscreen · fácil-media
+Hoy: OK en canal → preview; RIGHT → OK en el preview → player. Se arregla en ChannelRow.open() (kit.js:399): si ya es el preview (store.state.preview.url === channel.url) → store.play(...) directo. ~5 líneas + test. Ojo: comparte zona con #7 (si el play sale de la fila, el zapping debe ser la lista visible, no zapChannels()), conviene hacerlos juntos.
+4. #1 — Corte a 200 canales · media
+Causa: MAX_TILES = 200 en js/store.js:17 (más el label "200 shown, refine your search"). No es un bug tonto: hay una decisión. ChannelList pinta todas las filas sin virtualizar, así que subirlo a 5000 es 5000 nodos en una TV. Opciones: subir el tope (barato, arriesga fluidez) o "load more" incremental según baja el foco (correcto, ~40 líneas y estado nuevo). Hace falta medir en la tele.
+5. #2 — Buscar canales · media
+Medio hecho y medio no: el buscador del rail de TV dice "Search categories" y solo filtra categorías (tvCategories()), mientras que visibleTvCategory() ya lee searchOf("tvchannels")… pero nadie escribe ahí (no hay input con ese scope). Hueco real: o un segundo buscador sobre la columna de canales, o que un mismo needle busque categorías y canales. Hay decisión de UI en el layout de 3 columnas. ~80 líneas + tests.
+6. #4 — Abrir en la última fuente/canal · media
+Falta persistencia: KEYS no guarda última fuente ni último canal, y openTv() fuerza tvSource: null. Pasa por: escribir al reproducir, leer al arrancar, restaurar foco (y decidir si auto-reproduce o solo deja la fuente abierta). El "auto" es lo que le sube la dificultad.
+7. #6 — Mejor navegación · alta, y es un cajón de sastre
+Mezcla tres cosas: (a) salir sin perder la fuente = #4; (b) reproducir desde la lista = #3; (c) ajustes de vídeo fill/stretch/fit = funcionalidad nueva: modos setDisplayMethod de AVPlay (LETTER_BOX / FULL_SCREEN / CROPPED_FULL_SCREEN) + control en el overlay + persistencia + fallback object-fit para el <video> cuando no hay AVPlay + tests. Ese (c) es lo más caro del backlog. Recomiendo partirlo en 2 issues.
