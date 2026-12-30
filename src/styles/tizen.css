@@ -1,0 +1,56 @@
+html,
+body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+}
+
+body {
+    background: var(--t-bg, #07090d);
+    color: var(--t-text, #f3f5f8);
+    font-family: "SamsungOne", "Samsung Sans", system-ui, sans-serif;
+}
+
+/* AVPlay paints its own video plane; the page must stay transparent underneath. */
+body.playing {
+    background: transparent;
+}
+
+body.playing #backdrop {
+    display: none;
+}
+
+#backdrop[hidden] {
+    display: none;
+}
+
+#avPlayer,
+#videoPlayer {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+}
+
+#avPlayer {
+    z-index: 0;
+    pointer-events: none;
+}
+
+#videoPlayer {
+    z-index: 0;
+    object-fit: contain;
+    pointer-events: none;
+}
+
+#avPlayer[hidden],
+#videoPlayer[hidden] {
+    display: none;
+}
+
+.focused {
+    outline: 2px solid var(--color-focus, #ffffff);
+    outline-offset: 3px;
+    box-shadow: var(--shadow-focus, 0 0 0 3px rgba(255, 255, 255, 0.5));
+}

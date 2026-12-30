@@ -1,0 +1,162 @@
+/* Theme tokens live on body only: never set background on html or :root
+   or the AVPlay video plane gets obscured. */
+body,
+body[data-theme="midnight"] {
+    --t-bg: #07090d;
+    --t-rail-bg: rgba(9, 12, 18, 0.86);
+    --t-panel-bg: rgba(12, 16, 23, 0.78);
+    --t-surface: rgba(255, 255, 255, 0.04);
+    --t-surface-2: rgba(255, 255, 255, 0.08);
+    --t-surface-3: rgba(255, 255, 255, 0.13);
+    --t-surface-focus: rgba(255, 255, 255, 0.11);
+    --t-line: rgba(255, 255, 255, 0.08);
+    --t-line-2: rgba(255, 255, 255, 0.15);
+    --t-line-3: rgba(255, 255, 255, 0.28);
+    --t-text: #f3f5f8;
+    --t-text-2: #9ba4b4;
+    --t-text-3: #646e80;
+    --t-accent: #8ab4f8;
+    --t-accent-soft: rgba(138, 180, 248, 0.16);
+    --t-on-accent: #070a10;
+    --t-ok: #2ee6a6;
+    --t-warn: #f6c445;
+    --t-danger: #f87171;
+    --t-live: #ef4444;
+    --t-focus-bg: #f4f7fb;
+    --t-focus-text: #080a0f;
+    --t-focus-ring: rgba(244, 247, 251, 0.88);
+    --t-shadow-focus: 0 10px 30px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(255, 255, 255, 0.35);
+    --t-shadow-card-focus: 0 16px 40px rgba(0, 0, 0, 0.58), 0 0 0 2px rgba(244, 247, 251, 0.72);
+    --t-shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.62);
+    --t-backdrop-opacity: 0.3;
+    --t-backdrop-filter: saturate(0.95) contrast(1.04);
+    --t-backdrop-scrim:
+        radial-gradient(85% 70% at 58% 36%, rgba(7, 9, 13, 0.22) 0%, rgba(7, 9, 13, 0.86) 100%),
+        linear-gradient(
+            180deg,
+            rgba(7, 9, 13, 0.68) 0%,
+            rgba(7, 9, 13, 0.34) 44%,
+            rgba(7, 9, 13, 0.92) 100%
+        ),
+        linear-gradient(90deg, rgba(7, 9, 13, 0.72) 0%, transparent 32%);
+}
+
+body[data-theme="obsidian"] {
+    --t-bg: #050506;
+    --t-rail-bg: rgba(8, 8, 10, 0.9);
+    --t-panel-bg: rgba(13, 13, 16, 0.82);
+    --t-surface: rgba(255, 255, 255, 0.035);
+    --t-surface-2: rgba(255, 255, 255, 0.075);
+    --t-surface-3: rgba(255, 255, 255, 0.125);
+    --t-surface-focus: rgba(255, 255, 255, 0.105);
+    --t-line: rgba(255, 255, 255, 0.075);
+    --t-line-2: rgba(255, 255, 255, 0.15);
+    --t-line-3: rgba(255, 255, 255, 0.3);
+    --t-text: #f7f7f8;
+    --t-text-2: #a1a1aa;
+    --t-text-3: #63636b;
+    --t-accent: #e4e4e7;
+    --t-accent-soft: rgba(228, 228, 231, 0.14);
+    --t-on-accent: #09090b;
+    --t-ok: #34d399;
+    --t-warn: #fbbf24;
+    --t-danger: #f87171;
+    --t-live: #ef4444;
+    --t-focus-bg: #ffffff;
+    --t-focus-text: #060608;
+    --t-focus-ring: rgba(255, 255, 255, 0.92);
+    --t-shadow-focus: 0 10px 30px rgba(0, 0, 0, 0.65), 0 0 0 2px rgba(255, 255, 255, 0.4);
+    --t-shadow-card-focus: 0 16px 40px rgba(0, 0, 0, 0.68), 0 0 0 2px rgba(255, 255, 255, 0.78);
+    --t-shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.72);
+    --t-backdrop-opacity: 0.24;
+    --t-backdrop-filter: saturate(0) contrast(1.08);
+    --t-backdrop-scrim:
+        radial-gradient(85% 70% at 58% 36%, rgba(5, 5, 6, 0.3) 0%, rgba(5, 5, 6, 0.92) 100%),
+        linear-gradient(
+            180deg,
+            rgba(5, 5, 6, 0.74) 0%,
+            rgba(5, 5, 6, 0.42) 44%,
+            rgba(5, 5, 6, 0.95) 100%
+        ),
+        linear-gradient(90deg, rgba(5, 5, 6, 0.78) 0%, transparent 32%);
+}
+
+body[data-theme="aurora"] {
+    --t-bg: #050b0e;
+    --t-rail-bg: rgba(6, 14, 18, 0.86);
+    --t-panel-bg: rgba(9, 19, 24, 0.78);
+    --t-surface: rgba(210, 255, 245, 0.04);
+    --t-surface-2: rgba(210, 255, 245, 0.08);
+    --t-surface-3: rgba(210, 255, 245, 0.13);
+    --t-surface-focus: rgba(45, 212, 191, 0.13);
+    --t-line: rgba(180, 245, 235, 0.09);
+    --t-line-2: rgba(180, 245, 235, 0.17);
+    --t-line-3: rgba(180, 245, 235, 0.3);
+    --t-text: #eef9f7;
+    --t-text-2: #8fb3b0;
+    --t-text-3: #567776;
+    --t-accent: #2dd4bf;
+    --t-accent-soft: rgba(45, 212, 191, 0.18);
+    --t-on-accent: #041312;
+    --t-ok: #15e9a4;
+    --t-warn: #f6c445;
+    --t-danger: #fb7185;
+    --t-live: #f43f5e;
+    --t-focus-bg: #ecfdf9;
+    --t-focus-text: #041312;
+    --t-focus-ring: rgba(45, 212, 191, 0.9);
+    --t-shadow-focus: 0 10px 30px rgba(0, 0, 0, 0.58), 0 0 0 2px rgba(45, 212, 191, 0.45);
+    --t-shadow-card-focus: 0 16px 40px rgba(0, 0, 0, 0.62), 0 0 0 2px rgba(45, 212, 191, 0.78);
+    --t-shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.65);
+    --t-backdrop-opacity: 0.32;
+    --t-backdrop-filter: hue-rotate(-14deg) saturate(1.18) contrast(1.04);
+    --t-backdrop-scrim:
+        radial-gradient(85% 70% at 58% 36%, rgba(6, 36, 42, 0.22) 0%, rgba(5, 11, 14, 0.88) 100%),
+        linear-gradient(
+            180deg,
+            rgba(5, 11, 14, 0.68) 0%,
+            rgba(8, 30, 36, 0.36) 44%,
+            rgba(5, 11, 14, 0.93) 100%
+        ),
+        linear-gradient(90deg, rgba(5, 11, 14, 0.74) 0%, transparent 32%);
+}
+
+body[data-theme="amber"] {
+    --t-bg: #090806;
+    --t-rail-bg: rgba(14, 11, 8, 0.88);
+    --t-panel-bg: rgba(19, 15, 11, 0.8);
+    --t-surface: rgba(255, 236, 200, 0.04);
+    --t-surface-2: rgba(255, 236, 200, 0.08);
+    --t-surface-3: rgba(255, 236, 200, 0.13);
+    --t-surface-focus: rgba(254, 188, 6, 0.12);
+    --t-line: rgba(255, 228, 180, 0.09);
+    --t-line-2: rgba(255, 228, 180, 0.17);
+    --t-line-3: rgba(255, 228, 180, 0.3);
+    --t-text: #f8f5ef;
+    --t-text-2: #b5aa98;
+    --t-text-3: #766d5e;
+    --t-accent: #febc06;
+    --t-accent-soft: rgba(254, 188, 6, 0.17);
+    --t-on-accent: #120d05;
+    --t-ok: #15e9a4;
+    --t-warn: #febc06;
+    --t-danger: #f87171;
+    --t-live: #e04f16;
+    --t-focus-bg: #fff8e7;
+    --t-focus-text: #120d05;
+    --t-focus-ring: rgba(254, 188, 6, 0.9);
+    --t-shadow-focus: 0 10px 30px rgba(0, 0, 0, 0.62), 0 0 0 2px rgba(254, 188, 6, 0.45);
+    --t-shadow-card-focus: 0 16px 40px rgba(0, 0, 0, 0.64), 0 0 0 2px rgba(254, 188, 6, 0.78);
+    --t-shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.68);
+    --t-backdrop-opacity: 0.26;
+    --t-backdrop-filter: sepia(0.55) hue-rotate(-22deg) saturate(1.12) contrast(1.05);
+    --t-backdrop-scrim:
+        radial-gradient(85% 70% at 58% 36%, rgba(42, 24, 10, 0.24) 0%, rgba(9, 8, 6, 0.9) 100%),
+        linear-gradient(
+            180deg,
+            rgba(9, 8, 6, 0.72) 0%,
+            rgba(28, 18, 10, 0.38) 44%,
+            rgba(9, 8, 6, 0.94) 100%
+        ),
+        linear-gradient(90deg, rgba(9, 8, 6, 0.76) 0%, transparent 32%);
+}

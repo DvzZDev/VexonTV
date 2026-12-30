@@ -1,0 +1,79 @@
+import { useEffect, useRef, useState } from "preact/hooks"
+import { AddSourceModal, type AddTab } from "./components/AddSourceModal"
+import { Backdrop } from "./components/Backdrop"
+import { Sidebar } from "./components/Sidebar"
+import { handleRemoteKey, syncSidebarToRoute } from "./core/focus"
+import { player } from "./core/player"
+import { activeRoute, navigate } from "./core/routes"
+import { initSources, sources } from "./core/sources"
+import { PlaceholderScreen } from "./screens/PlaceholderScreen"
+import { SettingsScreen } from "./screens/SettingsScreen"
+import { SourcesScreen } from "./screens/SourcesScreen"
+import { initTheme } from "./theme/themes"
+
+export function App() {
+    const videoRef = useRef<HTMLVideoElement>(null)
+    const hardware = player.hardware()
+    const [addOpen, setAddOpen] = useState(false)
+    const [addTab, setAddTab] = useState<AddTab>("quick")
+
+    useEffect(() => {
+        initTheme()
+        initSources()
+        const initialRoute = sources.value.length === 0 ? "sources" : "home"
+        navigate(initialRoute)
+        syncSidebarToRoute(initialRoute)
+    }, [])
+
+    useEffect(() => {
+        if (videoRef.current) player.init(videoRef.current, {})
+        window.addEventListener("keydown", handleRemoteKey)
+        return () => {
+            window.removeEventListener("keydown", handleRemoteKey)
+            player.stop()
+        }
+    }, [])
+
+    function openAddModal(tab: AddTab = "quick") {
+        setAddTab(tab)
+        setAddOpen(true)
+    }
+
+    function closeAddModal() {
+        setAddOpen(false)
+    }
+
+    const route = activeRoute.value
+
+    return (
+        <div class="relative h-screen w-screen overflow-hidden bg-transparent text-text">
+            <video
+                id="videoPlayer"
+                ref={videoRef}
+                playsInline
+                hidden={hardware}
+                class="fixed inset-0 h-full w-full object-contain pointer-events-none"
+            />
+            <object
+                id="avPlayer"
+                type="application/avplayer"
+                hidden={!hardware}
+                class="fixed inset-0 h-full w-full pointer-events-none"
+            />
+            <Backdrop />
+            <div id="shell" class="relative z-10 flex h-full w-full overflow-hidden bg-transparent">
+                <Sidebar />
+                <main class="min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-transparent">
+                    {route === "sources" ? (
+                        <SourcesScreen onOpenAdd={openAddModal} />
+                    ) : route === "settings" ? (
+                        <SettingsScreen />
+                    ) : (
+                        <PlaceholderScreen key={route} route={route} />
+                    )}
+                </main>
+            </div>
+            <AddSourceModal open={addOpen} initialTab={addTab} onClose={closeAddModal} />
+        </div>
+    )
+}

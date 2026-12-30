@@ -1,0 +1,75 @@
+@import "tailwindcss";
+@import "./themes.css";
+@import "./tizen.css";
+
+@theme inline {
+    --color-bg: var(--t-bg);
+    --color-rail: var(--t-rail-bg);
+    --color-panel: var(--t-panel-bg);
+    --color-surface: var(--t-surface);
+    --color-surface-2: var(--t-surface-2);
+    --color-surface-3: var(--t-surface-3);
+    --color-surface-focus: var(--t-surface-focus);
+    --color-line: var(--t-line);
+    --color-line-2: var(--t-line-2);
+    --color-line-3: var(--t-line-3);
+    --color-text: var(--t-text);
+    --color-text-2: var(--t-text-2);
+    --color-text-3: var(--t-text-3);
+    --color-accent: var(--t-accent);
+    --color-accent-soft: var(--t-accent-soft);
+    --color-on-accent: var(--t-on-accent);
+    --color-ok: var(--t-ok);
+    --color-warn: var(--t-warn);
+    --color-danger: var(--t-danger);
+    --color-live: var(--t-live);
+    --color-focus-bg: var(--t-focus-bg);
+    --color-focus-text: var(--t-focus-text);
+    --color-focus-ring: var(--t-focus-ring);
+
+    --spacing-rail-collapsed: 88px;
+    --spacing-rail-expanded: 288px;
+
+    --radius-sm: 10px;
+    --radius-md: 14px;
+    --radius-lg: 20px;
+    --radius-xl: 26px;
+
+    --ease-tv: cubic-bezier(0.32, 0.72, 0, 1);
+
+    --shadow-focus: var(--t-shadow-focus);
+    --shadow-card-focus: var(--t-shadow-card-focus);
+    --shadow-panel: var(--t-shadow-panel);
+}
+
+.tv-pill-focused {
+    background: var(--t-focus-bg);
+    color: var(--t-focus-text);
+    box-shadow: var(--t-shadow-focus);
+    transform: scale(1.02);
+    transition:
+        transform 160ms var(--ease-tv),
+        box-shadow 160ms var(--ease-tv),
+        background-color 160ms var(--ease-tv),
+        color 160ms var(--ease-tv);
+}
+
+.tv-card-focused {
+    background: var(--t-surface-focus);
+    border-color: var(--t-focus-ring);
+    box-shadow: var(--t-shadow-card-focus);
+    transform: scale(1.012);
+    transition:
+        transform 180ms var(--ease-tv),
+        box-shadow 180ms var(--ease-tv),
+        background-color 180ms var(--ease-tv),
+        border-color 180ms var(--ease-tv);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tv-pill-focused,
+    .tv-card-focused {
+        transform: none;
+        transition: none;
+    }
+}

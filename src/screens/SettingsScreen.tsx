@@ -1,0 +1,206 @@
+import { Image } from "lucide-preact"
+import { useEffect, useState } from "preact/hooks"
+import { Badge } from "../components/ui/Badge"
+import { Button } from "../components/ui/Button"
+import {
+    focusZone,
+    getContentFocus,
+    registerZoneHandler,
+    setContentFocus,
+    type ContentFocusPos,
+} from "../core/focus"
+import { player } from "../core/player"
+import { sourceCount } from "../core/sources"
+import { cn } from "../lib/cn"
+import {
+    backdropEnabled,
+    setTheme,
+    THEMES,
+    themeId,
+    toggleBackdrop,
+    type ThemeMeta,
+} from "../theme/themes"
+
+const DEFAULT_FOCUS: ContentFocusPos = { section: "themes", index: 0 }
+
+function clampThemeIndex(index: number): number {
+    return Math.min(Math.max(index, 0), THEMES.length - 1)
+}
+
+function isThemesSection(section: string): boolean {
+    return section === "themes"
+}
+
+export function SettingsScreen() {
+    const [focus, setFocusState] = useState<ContentFocusPos>(() =>
+        getContentFocus("settings", DEFAULT_FOCUS),
+    )
+
+    function commitFocus(next: ContentFocusPos): void {
+        setFocusState(next)
+        setContentFocus("settings", next)
+    }
+
+    useEffect(() => {
+        return registerZoneHandler("content", (dir) => {
+            if (isThemesSection(focus.section)) {
+                const index = clampThemeIndex(focus.index)
+                if (dir === "left") {
+                    if (index === 0) return false
+                    commitFocus({ section: "themes", index: index - 1 })
+                    return true
+                }
+                if (dir === "right") {
+                    commitFocus({
+                        section: "themes",
+                        index: Math.min(THEMES.length - 1, index + 1),
+                    })
+                    return true
+                }
+                if (dir === "down") {
+                    commitFocus({ section: "backdrop", index: 0 })
+                    return true
+                }
+                if (dir === "select") {
+                    setTheme(THEMES[index].id)
+                    return true
+                }
+                if (dir === "up") return true
+                return false
+            }
+
+            if (dir === "up") {
+                const activeIndex = THEMES.findIndex((theme) => theme.id === themeId.value)
+                commitFocus({ section: "themes", index: clampThemeIndex(activeIndex) })
+                return true
+            }
+            if (dir === "left") return false
+            if (dir === "select") {
+                toggleBackdrop()
+                return true
+            }
+            return true
+        })
+    }, [focus])
+
+    const inContent = focusZone.value === "content"
+    const activeIndex = clampThemeIndex(focus.index)
+    const themesFocused = inContent && isThemesSection(focus.section)
+    const backdropFocused = inContent && focus.section === "backdrop"
+
+    function selectTheme(theme: ThemeMeta, index: number): void {
+        setTheme(theme.id)
+        commitFocus({ section: "themes", index })
+    }
+
+    function selectBackdrop(): void {
+        toggleBackdrop()
+        commitFocus({ section: "backdrop", index: 0 })
+    }
+
+    return (
+        <div class="flex max-w-[1380px] flex-col gap-8 px-12 py-10">
+            <header>
+                <h1 class="text-4xl font-semibold tracking-[-0.02em] text-text">Settings</h1>
+                <p class="mt-2 text-text-2">
+                    Appearance, atmospheric backdrop, and playback runtime.
+                </p>
+            </header>
+
+            <section>
+                <h2 class="mb-3 text-sm font-medium tracking-[0.12em] text-text-3 uppercase">
+                    Theme
+                </h2>
+                <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                    {THEMES.map((theme, index) => {
+                        const active = themeId.value === theme.id
+                        const focused = themesFocused && activeIndex === index
+                        return (
+                            <button
+                                key={theme.id}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => selectTheme(theme, index)}
+                                class={cn(
+                                    "flex flex-col gap-3 rounded-[var(--radius-lg)] border border-line bg-panel p-4 text-left transition-colors",
+                                    active && "border-line-3",
+                                    focused && "tv-card-focused",
+                                )}
+                            >
+                                <div
+                                    class="relative h-24 overflow-hidden rounded-[var(--radius-md)] border border-line"
+                                    style={{ background: theme.bgPreview }}
+                                >
+                                    <div class="absolute inset-y-0 left-0 w-1/4 border-r border-white/10 bg-black/25" />
+                                    <div
+                                        class="absolute top-1/2 left-3 h-2 w-10 -translate-y-1/2 rounded-full"
+                                        style={{ background: theme.swatch }}
+                                    />
+                                    <div class="absolute right-3 bottom-3 h-2 w-16 rounded-full bg-white/10" />
+                                </div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-base font-medium text-text">
+                                        {theme.label}
+                                    </span>
+                                    {active && <Badge tone="accent">Active</Badge>}
+                                </div>
+                                <p class="text-sm text-text-2">{theme.description}</p>
+                            </button>
+                        )
+                    })}
+                </div>
+            </section>
+
+            <section
+                class={cn(
+                    "flex items-center justify-between gap-6 rounded-[var(--radius-lg)] border border-line bg-panel px-6 py-5",
+                    backdropFocused && "tv-card-focused",
+                )}
+            >
+                <div class="flex items-start gap-4">
+                    <div class="rounded-[var(--radius-md)] bg-surface-2 p-2.5 text-text-2">
+                        <Image size={20} />
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-medium text-text">Atmospheric Backdrop</h2>
+                        <p class="mt-1 max-w-[720px] text-sm text-text-2">
+                            Display the dark alpine backdrop (cloudbreaker-evening) behind
+                            translucent panels. Automatically hidden during playback.
+                        </p>
+                    </div>
+                </div>
+                <Button
+                    variant={backdropEnabled.value ? "primary" : "secondary"}
+                    size="lg"
+                    focused={backdropFocused}
+                    aria-pressed={backdropEnabled.value}
+                    onClick={selectBackdrop}
+                >
+                    {backdropEnabled.value ? "On" : "Off"}
+                </Button>
+            </section>
+
+            <section class="rounded-[var(--radius-lg)] border border-line bg-panel px-6 py-5">
+                <h2 class="text-sm font-medium tracking-[0.12em] text-text-3 uppercase">System</h2>
+                <dl class="mt-4 grid grid-cols-3 gap-6">
+                    <div>
+                        <dt class="text-xs tracking-[0.08em] text-text-3 uppercase">Engine</dt>
+                        <dd class="mt-1 text-base text-text">
+                            {player.hardware() ? "AVPlay hardware" : "<video> fallback"}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs tracking-[0.08em] text-text-3 uppercase">
+                            Connected Sources
+                        </dt>
+                        <dd class="mt-1 text-base text-text">{sourceCount.value}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs tracking-[0.08em] text-text-3 uppercase">App Version</dt>
+                        <dd class="mt-1 text-base text-text">VexonTV v2.0.0-alpha.0</dd>
+                    </div>
+                </dl>
+            </section>
+        </div>
+    )
+}
