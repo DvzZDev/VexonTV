@@ -41,7 +41,7 @@ describe("App", () => {
         const navButtons = container.querySelectorAll(
             "aside button[aria-current], aside nav button",
         )
-        expect(navButtons.length).toBeGreaterThanOrEqual(6)
+        expect(navButtons.length).toBe(5)
 
         expect(player.init).toHaveBeenCalledTimes(1)
     })

@@ -1,6 +1,6 @@
 import { signal } from "@preact/signals"
 
-export type RouteId = "home" | "tv" | "search" | "favs" | "recents" | "sources" | "settings"
+export type RouteId = "home" | "tv" | "search" | "sources" | "settings"
 
 export type NavItem = {
     id: RouteId
@@ -13,31 +13,19 @@ export const MAIN_NAV_ITEMS: readonly NavItem[] = [
     {
         id: "home",
         label: "Home",
-        description: "Continue watching & quick access",
+        description: "Continue watching, favorites & quick access",
         section: "main",
     },
     {
         id: "tv",
         label: "Live TV",
-        description: "Channels, categories & preview",
+        description: "Channels, categories, favorites & preview",
         section: "main",
     },
     {
         id: "search",
         label: "Search",
-        description: "Unified channel & category search",
-        section: "main",
-    },
-    {
-        id: "favs",
-        label: "Favorites",
-        description: "Your saved channels",
-        section: "main",
-    },
-    {
-        id: "recents",
-        label: "Recents",
-        description: "Watch history",
+        description: "Unified search across all sources",
         section: "main",
     },
     {

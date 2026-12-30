@@ -1,5 +1,5 @@
 import type { JSX } from "preact"
-import { Clock, Heart, Home, Layers, Search, Settings, Tv } from "lucide-preact"
+import { Home, Layers, Search, Settings, Tv } from "lucide-preact"
 import brandLogo from "../assets/brand.png"
 import {
     focusContent,
@@ -27,8 +27,6 @@ const NAV_ICONS: Record<RouteId, typeof Home> = {
     home: Home,
     tv: Tv,
     search: Search,
-    favs: Heart,
-    recents: Clock,
     sources: Layers,
     settings: Settings,
 }

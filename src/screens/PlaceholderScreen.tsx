@@ -1,4 +1,4 @@
-import { History, Home, Search, Star, Tv } from "lucide-preact"
+import { Home, Search, Tv } from "lucide-preact"
 import { useEffect, useState } from "preact/hooks"
 import { Badge } from "../components/ui/Badge"
 import { Button } from "../components/ui/Button"
@@ -23,32 +23,20 @@ const PLACEHOLDER_INFO: Partial<Record<RouteId, PlaceholderInfo>> = {
     home: {
         icon: Home,
         title: "Home",
-        description: "Continue watching & quick access to your most-used channels.",
-        highlights: ["Continue watching", "Quick resume", "Pinned sources"],
+        description: "Continue watching, favorites across all sources & quick source access.",
+        highlights: ["Continue watching", "Favorites", "Quick sources"],
     },
     tv: {
         icon: Tv,
         title: "Live TV",
-        description: "Channels, categories & live preview.",
-        highlights: ["Virtualized list", "Live preview", "Quick zapping"],
+        description: "Channels, categories, favorites & live preview for the active source.",
+        highlights: ["Favorites & Recents", "Virtualized list", "Quick zapping"],
     },
     search: {
         icon: Search,
         title: "Search",
-        description: "Unified channel & category search across your sources.",
-        highlights: ["Unified search", "Categories & channels"],
-    },
-    favs: {
-        icon: Star,
-        title: "Favorites",
-        description: "Your saved channels, ready for quick switching.",
-        highlights: ["Saved channels", "Quick filter"],
-    },
-    recents: {
-        icon: History,
-        title: "Recents",
-        description: "Watch history and recently tuned channels.",
-        highlights: ["Watch history", "Resume playback"],
+        description: "Unified channel & category search across all sources.",
+        highlights: ["All sources", "Categories & channels"],
     },
 }
 

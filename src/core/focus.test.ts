@@ -47,16 +47,14 @@ describe("focus engine", () => {
         document.body.innerHTML = ""
     })
 
-    it("exposes 6 main routes and 1 footer route", () => {
-        expect(MAIN_NAV_ITEMS).toHaveLength(6)
+    it("exposes 4 main routes and 1 footer route", () => {
+        expect(MAIN_NAV_ITEMS).toHaveLength(4)
         expect(FOOTER_NAV_ITEMS).toHaveLength(1)
-        expect(NAV_ITEMS).toHaveLength(7)
+        expect(NAV_ITEMS).toHaveLength(5)
         expect(NAV_ITEMS.map((item) => item.id)).toEqual([
             "home",
             "tv",
             "search",
-            "favs",
-            "recents",
             "sources",
             "settings",
         ])
@@ -82,36 +80,36 @@ describe("focus engine", () => {
     })
 
     it("moves sidebar highlight with up/down without switching route until select", () => {
-        expect(sidebarIndex.value).toBe(5)
+        expect(sidebarIndex.value).toBe(3)
         expect(activeRoute.value).toBe("sources")
 
         const downEvent = press("ArrowDown", 40)
         expect(downEvent.defaultPrevented).toBe(true)
-        expect(sidebarIndex.value).toBe(6)
-        expect(activeRoute.value).toBe("sources")
-
-        press("ArrowDown", 40)
-        expect(sidebarIndex.value).toBe(6)
-        expect(activeRoute.value).toBe("sources")
-
-        press("ArrowUp", 38)
-        press("ArrowUp", 38)
         expect(sidebarIndex.value).toBe(4)
         expect(activeRoute.value).toBe("sources")
 
+        press("ArrowDown", 40)
+        expect(sidebarIndex.value).toBe(4)
+        expect(activeRoute.value).toBe("sources")
+
+        press("ArrowUp", 38)
+        press("ArrowUp", 38)
+        expect(sidebarIndex.value).toBe(2)
+        expect(activeRoute.value).toBe("sources")
+
         press("Enter", 13)
-        expect(activeRoute.value).toBe("recents")
+        expect(activeRoute.value).toBe("search")
         expect(focusZone.value).toBe("content")
 
         focusSidebar()
         sidebarIndex.value = 0
         press("ArrowUp", 38)
         expect(sidebarIndex.value).toBe(0)
-        expect(activeRoute.value).toBe("recents")
+        expect(activeRoute.value).toBe("search")
 
         press("ArrowRight", 39)
-        expect(activeRoute.value).toBe("recents")
-        expect(sidebarIndex.value).toBe(4)
+        expect(activeRoute.value).toBe("search")
+        expect(sidebarIndex.value).toBe(2)
         expect(focusZone.value).toBe("content")
     })
 
@@ -231,11 +229,11 @@ describe("focus engine", () => {
         expect(document.activeElement).toBe(textarea)
     })
 
-    it("syncs sidebar index to a route and ignores unknown routes", () => {
-        syncSidebarToRoute("favs")
-        expect(sidebarIndex.value).toBe(3)
+    it("syncs sidebar index to a route", () => {
+        syncSidebarToRoute("search")
+        expect(sidebarIndex.value).toBe(2)
         syncSidebarToRoute("settings")
-        expect(sidebarIndex.value).toBe(6)
+        expect(sidebarIndex.value).toBe(4)
     })
 
     it("handles Tizen XF86Back and legacy keyCode back keys", () => {
