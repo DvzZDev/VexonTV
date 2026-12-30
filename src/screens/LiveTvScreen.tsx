@@ -1,4 +1,15 @@
-import { AlertCircle, Clock, Heart, Layers, Play, RotateCcw, Search, Star, Tv } from "lucide-preact"
+import {
+    AlertCircle,
+    Clock,
+    Heart,
+    Layers,
+    Play,
+    RotateCcw,
+    Search,
+    Star,
+    Tv,
+    X,
+} from "lucide-preact"
 import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { ChannelLogo } from "../components/ChannelLogo"
 import { Button } from "../components/ui/Button"
@@ -8,6 +19,7 @@ import {
     CAT_FAVORITES,
     CAT_RECENTS,
     getCategoryItems,
+    type SearchScope,
 } from "../core/catalog"
 import {
     focusContent,
@@ -54,11 +66,13 @@ export function LiveTvScreen() {
         : false
 
     const [query, setQuery] = useState("")
+    const [searchScope, setSearchScope] = useState<SearchScope>("active")
     const [selectedCat, setSelectedCat] = useState<string>(CAT_ALL)
     const [section, setSection] = useState<LiveSection>(() =>
         sourceList.length === 0 ? "empty" : "cats",
     )
     const [sourceIdx, setSourceIdx] = useState(0)
+    const [searchSubIdx, setSearchSubIdx] = useState(0) // 0: input, 1: scope toggle
     const [catIdx, setCatIdx] = useState(2) // Default "All channels"
     const [chanIdx, setChanIdx] = useState(0)
     const [chanLimit, setChanLimit] = useState(PAGE_STEP)
@@ -74,17 +88,52 @@ export function LiveTvScreen() {
     const isModalOpen = modalOpen.value
     const inContent = focusZone.value === "content"
 
-    const sourceChannels = currentSourceId ? (channelsBySource.value[currentSourceId] ?? []) : []
+    const allChannelsMap = channelsBySource.value
+    const statusMap = sourceStatus.value
     const favEntries = favorites.value
     const recEntries = recents.value
+    const hasMultipleSources = sourceList.length > 1
+    const effectiveScope: SearchScope = hasMultipleSources ? searchScope : "active"
+    const hasQuery = query.trim().length > 0
+    const unloadedSourceIds = useMemo(
+        () =>
+            sourceList
+                .filter((src) => (statusMap[src.id]?.status ?? "idle") === "idle")
+                .map((src) => src.id),
+        [sourceList, statusMap],
+    )
 
     const categories = useMemo(
-        () => buildCategories(currentSourceId, query),
-        [currentSourceId, query, sourceChannels, favEntries, recEntries],
+        () => buildCategories(currentSourceId, query, effectiveScope),
+        [
+            currentSourceId,
+            query,
+            effectiveScope,
+            allChannelsMap,
+            sourceList,
+            favEntries,
+            recEntries,
+        ],
     )
     const items = useMemo(
-        () => getCategoryItems(currentSourceId, selectedCat, query),
-        [currentSourceId, selectedCat, query, sourceChannels, favEntries, recEntries],
+        () => getCategoryItems(currentSourceId, selectedCat, query, effectiveScope),
+        [
+            currentSourceId,
+            selectedCat,
+            query,
+            effectiveScope,
+            allChannelsMap,
+            sourceList,
+            favEntries,
+            recEntries,
+        ],
+    )
+    const allMatchCount = useMemo(
+        () =>
+            hasQuery && selectedCat !== CAT_ALL
+                ? (categories.find((c) => c.key === CAT_ALL)?.count ?? 0)
+                : 0,
+        [hasQuery, selectedCat, categories],
     )
     const visibleItems = items.slice(0, chanLimit)
     const activePreview = previewItem.value
@@ -237,21 +286,39 @@ export function LiveTvScreen() {
         }
 
         if (section === "search") {
-            if (dir === "left" || dir === "back") return false
+            if (dir === "left") {
+                if (searchSubIdx > 0) {
+                    setSearchSubIdx(0)
+                    return true
+                }
+                return false
+            }
+            if (dir === "back") return false
             if (dir === "up") {
                 setSection("sources")
                 return true
             }
             if (dir === "down") {
-                setSection("cats")
+                if (hasQuery && items.length > 0) setSection("channels")
+                else setSection("cats")
                 return true
             }
             if (dir === "right") {
+                if (hasMultipleSources && searchSubIdx === 0) {
+                    setSearchSubIdx(1)
+                    return true
+                }
                 if (items.length > 0) setSection("channels")
                 return true
             }
             if (dir === "select") {
-                searchRef.current?.focus()
+                if (hasMultipleSources && searchSubIdx === 1) {
+                    setSearchScope((prev) => (prev === "active" ? "all" : "active"))
+                    setChanIdx(0)
+                    setChanLimit(PAGE_STEP)
+                } else {
+                    searchRef.current?.focus()
+                }
                 return true
             }
             return true
@@ -374,7 +441,10 @@ export function LiveTvScreen() {
     const previewSourceName = activePreview
         ? sources.value.find((s) => s.id === activePreview.sourceId)?.name
         : undefined
-    const showSourceBadgeInRows = selectedCat === CAT_FAVORITES || selectedCat === CAT_RECENTS
+    const showSourceBadgeInRows =
+        selectedCat === CAT_FAVORITES ||
+        selectedCat === CAT_RECENTS ||
+        (effectiveScope === "all" && hasQuery)
     const sourceCount = currentSourceId ? (channelsBySource.value[currentSourceId]?.length ?? 0) : 0
 
     return (
@@ -390,30 +460,75 @@ export function LiveTvScreen() {
                             {sourceCount > 0 && ` · ${sourceCount.toLocaleString()} live channels`}
                         </p>
                     </div>
-                    <label
-                        class={cn(
-                            "flex h-12 w-[360px] shrink-0 items-center gap-3 rounded-full px-5 transition-[transform,background-color] duration-[160ms] ease-[var(--ease-tv)]",
-                            inContent && section === "search"
-                                ? "bg-focus-bg text-focus-text scale-[1.02]"
-                                : "bg-[#070a10]/68 text-white/75",
+                    <div class="flex shrink-0 items-center gap-2.5">
+                        <label
+                            class={cn(
+                                "flex h-12 w-[360px] shrink-0 items-center gap-3 rounded-full px-5 transition-[transform,background-color] duration-[160ms] ease-[var(--ease-tv)]",
+                                inContent && section === "search" && searchSubIdx === 0
+                                    ? "bg-focus-bg text-focus-text scale-[1.02]"
+                                    : "bg-[#070a10]/68 text-white/75",
+                            )}
+                        >
+                            <Search size={18} class="shrink-0 opacity-75" />
+                            <input
+                                ref={searchRef}
+                                type="text"
+                                value={query}
+                                onInput={(e) => {
+                                    setQuery((e.target as HTMLInputElement).value)
+                                    setChanIdx(0)
+                                    setChanLimit(PAGE_STEP)
+                                }}
+                                onFocus={() => {
+                                    setSection("search")
+                                    setSearchSubIdx(0)
+                                }}
+                                placeholder="Search channels & categories"
+                                aria-label="Search channels and categories"
+                                class="w-full bg-transparent text-[15px] outline-none placeholder:text-current placeholder:opacity-55"
+                            />
+                            {hasQuery && (
+                                <button
+                                    type="button"
+                                    aria-label="Clear search"
+                                    onClick={(e) => {
+                                        e.preventDefault()
+                                        setQuery("")
+                                        setChanIdx(0)
+                                        setChanLimit(PAGE_STEP)
+                                        searchRef.current?.focus()
+                                    }}
+                                    class="shrink-0 rounded-full p-1 opacity-70 hover:opacity-100"
+                                >
+                                    <X size={15} />
+                                </button>
+                            )}
+                        </label>
+                        {hasMultipleSources && (
+                            <button
+                                type="button"
+                                aria-label="Toggle search scope"
+                                aria-pressed={searchScope === "all"}
+                                onClick={() => {
+                                    setSection("search")
+                                    setSearchSubIdx(1)
+                                    setSearchScope((prev) => (prev === "active" ? "all" : "active"))
+                                    setChanIdx(0)
+                                    setChanLimit(PAGE_STEP)
+                                }}
+                                class={cn(
+                                    "h-12 shrink-0 rounded-full px-4 text-[14px] font-medium whitespace-nowrap transition-[transform,background-color,color] duration-[160ms] ease-[var(--ease-tv)]",
+                                    inContent && section === "search" && searchSubIdx === 1
+                                        ? "bg-focus-bg text-focus-text scale-[1.03]"
+                                        : searchScope === "all"
+                                          ? "bg-white/18 text-white"
+                                          : "bg-[#070a10]/68 text-white/65 hover:text-white",
+                                )}
+                            >
+                                {searchScope === "all" ? "All sources" : "This source"}
+                            </button>
                         )}
-                    >
-                        <Search size={18} class="shrink-0 opacity-75" />
-                        <input
-                            ref={searchRef}
-                            type="text"
-                            value={query}
-                            onInput={(e) => {
-                                setQuery((e.target as HTMLInputElement).value)
-                                setChanIdx(0)
-                                setChanLimit(PAGE_STEP)
-                            }}
-                            onFocus={() => setSection("search")}
-                            placeholder="Search channels & categories"
-                            aria-label="Search channels and categories"
-                            class="w-full bg-transparent text-[15px] outline-none placeholder:text-current placeholder:opacity-55"
-                        />
-                    </label>
+                    </div>
                 </div>
 
                 <div class="flex items-center gap-2 overflow-x-auto pb-0.5">
@@ -603,22 +718,57 @@ export function LiveTvScreen() {
                             <span class="truncate font-medium text-white/75">
                                 {categories.find((c) => c.key === selectedCat)?.label ?? "Channels"}
                             </span>
-                            <span class="shrink-0 tabular-nums">
-                                {items.length.toLocaleString()} channels
+                            <span class="flex shrink-0 items-center gap-2.5 tabular-nums">
+                                {effectiveScope === "all" && unloadedSourceIds.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            for (const id of unloadedSourceIds) {
+                                                void refreshSource(id).catch(() => undefined)
+                                            }
+                                        }}
+                                        class="rounded-full bg-white/10 px-2.5 py-0.5 text-[12px] font-medium text-white/80 hover:bg-white/18"
+                                    >
+                                        Load {unloadedSourceIds.length} more
+                                    </button>
+                                )}
+                                <span>
+                                    {items.length.toLocaleString()}{" "}
+                                    {hasQuery
+                                        ? items.length === 1
+                                            ? "result"
+                                            : "results"
+                                        : "channels"}
+                                </span>
                             </span>
                         </div>
                         <div class="tv-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3">
                             {visibleItems.length === 0 ? (
-                                <div class="flex flex-1 items-center justify-center px-6 text-center text-[15px] text-white/50">
-                                    {status.status === "loading"
-                                        ? "Loading channels…"
-                                        : query.trim()
-                                          ? "No channels match your search."
-                                          : selectedCat === CAT_FAVORITES
-                                            ? "No favorites saved yet."
-                                            : selectedCat === CAT_RECENTS
-                                              ? "Channels you watch appear here."
-                                              : "No channels in this category."}
+                                <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-[15px] text-white/50">
+                                    <span>
+                                        {status.status === "loading"
+                                            ? "Loading channels…"
+                                            : hasQuery
+                                              ? "No channels match your search."
+                                              : selectedCat === CAT_FAVORITES
+                                                ? "No favorites saved yet."
+                                                : selectedCat === CAT_RECENTS
+                                                  ? "Channels you watch appear here."
+                                                  : "No channels in this category."}
+                                    </span>
+                                    {allMatchCount > 0 && (
+                                        <Button
+                                            variant="secondary"
+                                            onClick={() => {
+                                                setSelectedCat(CAT_ALL)
+                                                setCatIdx(2)
+                                                setChanIdx(0)
+                                                setChanLimit(PAGE_STEP)
+                                            }}
+                                        >
+                                            Show {allMatchCount.toLocaleString()} in All channels
+                                        </Button>
+                                    )}
                                 </div>
                             ) : (
                                 <div class="flex flex-col gap-1">

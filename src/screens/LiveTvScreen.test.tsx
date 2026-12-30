@@ -88,4 +88,36 @@ describe("LiveTvScreen", () => {
         fireEvent.input(search, { target: { value: "sport" } })
         expect(getByText("Sport HD")).not.toBeNull()
     })
+
+    it("supports multi-token and cross-source search with scope toggle", () => {
+        sources.value = [
+            { id: "s1", name: "Source One", kind: "m3u", source: "url" },
+            { id: "s2", name: "Source Two", kind: "m3u", source: "url" },
+        ]
+        activeSourceId.value = "s1"
+        channelsBySource.value = {
+            s1: [{ name: "La 1 HD", group: "General", logo: "", url: "http://tv.test/1.ts" }],
+            s2: [{ name: "DAZN LaLiga HD", group: "Sports", logo: "", url: "http://tv.test/2.ts" }],
+        }
+        sourceStatus.value = {
+            s1: { status: "ready", count: 1 },
+            s2: { status: "ready", count: 1 },
+        }
+
+        const { getByLabelText, getByText, queryByText } = render(<LiveTvScreen />)
+        const search = getByLabelText("Search channels and categories") as HTMLInputElement
+
+        // Multi-token search in active source only does not return Source Two
+        fireEvent.input(search, { target: { value: "hd dazn" } })
+        expect(queryByText("DAZN LaLiga HD")).toBeNull()
+
+        // Toggle to All sources finds Source Two and labels its source
+        fireEvent.click(getByLabelText("Toggle search scope"))
+        expect(getByText("DAZN LaLiga HD")).not.toBeNull()
+        expect(getByText(/Sports · Source Two/)).not.toBeNull()
+
+        // Clear button resets query
+        fireEvent.click(getByLabelText("Clear search"))
+        expect(search.value).toBe("")
+    })
 })
