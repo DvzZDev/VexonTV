@@ -60,6 +60,17 @@ export function PlayerOverlay() {
 
     const sourceId = activeSourceId.value ?? current?.sourceId ?? null
     const categories = useMemo(() => buildCategories(sourceId), [sourceId])
+    const activeCategoryKey = categoryOfPlaying(current, sourceId)
+    const orderedCategories = useMemo(() => {
+        const pinned = categories.slice(0, 3)
+        const rest = categories.slice(3)
+        const activeIndex = rest.findIndex((cat) => cat.key === activeCategoryKey)
+        if (activeIndex > 0) {
+            const [active] = rest.splice(activeIndex, 1)
+            rest.unshift(active)
+        }
+        return [...pinned, ...rest]
+    }, [categories, activeCategoryKey])
     const zapItems = useMemo(() => getCategoryItems(sourceId, zapCatKey), [sourceId, zapCatKey])
     const visibleZapItems = zapItems.slice(0, chanLimit)
 
@@ -76,7 +87,7 @@ export function PlayerOverlay() {
         setZapCatKey(targetCat)
         const cIdx = Math.max(
             0,
-            categories.findIndex((c) => c.key === targetCat),
+            orderedCategories.findIndex((c) => c.key === targetCat),
         )
         setCatIndex(cIdx)
         const items = getCategoryItems(sourceId, targetCat)
@@ -104,11 +115,11 @@ export function PlayerOverlay() {
     useEffect(() => {
         if (!guideOpen) return
         if (zapColumn === "cats") {
-            const cat = categories[catIndex]
+            const cat = orderedCategories[catIndex]
             if (cat) scrollFocusedIntoView(catRefs.current[cat.key] ?? null)
             return
         }
-        const activeCat = categories.find((cat) => cat.key === zapCatKey)
+        const activeCat = orderedCategories.find((cat) => cat.key === zapCatKey)
         if (activeCat) scrollFocusedIntoView(catRefs.current[activeCat.key] ?? null)
         const entry = zapItems[chanIndex]
         if (entry) {
@@ -116,7 +127,7 @@ export function PlayerOverlay() {
                 chanRefs.current[`${entry.sourceId}:${channelKey(entry.channel)}`] ?? null,
             )
         }
-    }, [guideOpen, zapColumn, zapCatKey, catIndex, chanIndex, categories, zapItems])
+    }, [guideOpen, zapColumn, zapCatKey, catIndex, chanIndex, orderedCategories, zapItems])
 
     useEffect(() => {
         if (guideOpen && chanIndex >= chanLimit - 12 && chanLimit < zapItems.length) {
@@ -208,11 +219,11 @@ export function PlayerOverlay() {
                     return true
                 }
                 if (dir === "down") {
-                    setCatIndex((prev) => Math.min(categories.length - 1, prev + 1))
+                    setCatIndex((prev) => Math.min(orderedCategories.length - 1, prev + 1))
                     return true
                 }
                 if (dir === "right" || dir === "select") {
-                    const chosen = categories[catIndex]
+                    const chosen = orderedCategories[catIndex]
                     if (chosen) {
                         setZapCatKey(chosen.key)
                         setChanIndex(0)
@@ -305,6 +316,38 @@ export function PlayerOverlay() {
     const engineLabel = player.hardware() ? "AVPlay" : "Web"
     const showHud = overlayVisible && status !== "error" && !guideOpen
 
+    const renderCategoryButton = (cat: (typeof orderedCategories)[number], index: number) => {
+        const selected = cat.key === zapCatKey
+        const focused = zapColumn === "cats" && catIndex === index
+        return (
+            <button
+                key={cat.key}
+                ref={(el) => {
+                    catRefs.current[cat.key] = el
+                }}
+                type="button"
+                onClick={() => {
+                    setZapCatKey(cat.key)
+                    setCatIndex(index)
+                    setChanIndex(0)
+                    setChanLimit(PAGE_STEP)
+                    setZapColumn("channels")
+                }}
+                class={cn(
+                    "flex items-center justify-between gap-2 border-l-2 border-transparent px-3.5 py-2.5 text-left text-[15px] transition-[background-color,border-color,color] duration-[150ms] ease-[var(--ease-tv)]",
+                    focused
+                        ? "border-white bg-gradient-to-r from-white/14 to-transparent text-white font-semibold"
+                        : selected
+                          ? "bg-white/[0.06] text-white font-medium"
+                          : "text-white/65 hover:bg-white/[0.04] hover:text-white",
+                )}
+            >
+                <span class="truncate">{cat.label}</span>
+                <span class="text-[12px] tabular-nums opacity-65">{cat.count}</span>
+            </button>
+        )
+    }
+
     return (
         <div
             id="playerScreen"
@@ -361,43 +404,19 @@ export function PlayerOverlay() {
                     id="zapPanel"
                     class="fixed inset-y-0 left-0 flex w-[840px] max-w-[92vw] gap-0 bg-gradient-to-r from-[#05070c]/96 via-[#05070c]/88 to-transparent px-8 py-8 tv-panel-left"
                 >
-                    <div class="tv-scroll flex w-[240px] shrink-0 flex-col gap-1.5 overflow-y-auto pr-5 border-r border-white/10">
+                    <div class="flex min-h-0 w-[240px] shrink-0 flex-col gap-1.5 pr-5 border-r border-white/10">
                         <div class="pb-3 text-[12px] font-semibold uppercase tracking-[0.12em] text-white/45">
                             Categories
                         </div>
-                        {categories.map((cat, index) => {
-                            const selected = cat.key === zapCatKey
-                            const focused = zapColumn === "cats" && catIndex === index
-                            return (
-                                <button
-                                    key={cat.key}
-                                    ref={(el) => {
-                                        catRefs.current[cat.key] = el
-                                    }}
-                                    type="button"
-                                    onClick={() => {
-                                        setZapCatKey(cat.key)
-                                        setCatIndex(index)
-                                        setChanIndex(0)
-                                        setChanLimit(PAGE_STEP)
-                                        setZapColumn("channels")
-                                    }}
-                                    class={cn(
-                                        "flex items-center justify-between gap-2 border-l-2 border-transparent px-3.5 py-2.5 text-left text-[15px] transition-[background-color,border-color,color] duration-[150ms] ease-[var(--ease-tv)]",
-                                        focused
-                                            ? "border-white bg-gradient-to-r from-white/14 to-transparent text-white font-semibold"
-                                            : selected
-                                              ? "bg-white/[0.06] text-white font-medium"
-                                              : "text-white/65 hover:bg-white/[0.04] hover:text-white",
-                                    )}
-                                >
-                                    <span class="truncate">{cat.label}</span>
-                                    <span class="text-[12px] tabular-nums opacity-65">
-                                        {cat.count}
-                                    </span>
-                                </button>
-                            )
-                        })}
+                        <div class="flex shrink-0 flex-col gap-1.5">
+                            {orderedCategories.slice(0, 3).map(renderCategoryButton)}
+                        </div>
+                        <div class="my-0.5 h-px shrink-0 bg-white/10" />
+                        <div class="tv-scroll flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-1">
+                            {orderedCategories
+                                .slice(3)
+                                .map((cat, offset) => renderCategoryButton(cat, offset + 3))}
+                        </div>
                     </div>
 
                     <div class="flex min-w-0 flex-1 flex-col pl-5">
