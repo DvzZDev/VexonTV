@@ -8,7 +8,7 @@ body {
 body {
     background: var(--t-bg, #07090d);
     color: var(--t-text, #f3f5f8);
-    font-family: "SamsungOne", "Samsung Sans", system-ui, sans-serif;
+    font-family: var(--font-sans, "Geist", "SamsungOne", "Samsung Sans", system-ui, sans-serif);
 }
 
 /* AVPlay paints its own video plane; the page must stay transparent underneath. */

@@ -69,16 +69,20 @@ export function SettingsScreen() {
                 return false
             }
 
-            if (dir === "up") {
-                const activeIndex = THEMES.findIndex((theme) => theme.id === themeId.value)
-                commitFocus({ section: "themes", index: clampThemeIndex(activeIndex) })
+            if (focus.section === "backdrop") {
+                if (dir === "up") {
+                    const activeIndex = THEMES.findIndex((theme) => theme.id === themeId.value)
+                    commitFocus({ section: "themes", index: clampThemeIndex(activeIndex) })
+                    return true
+                }
+                if (dir === "left") return false
+                if (dir === "select") {
+                    toggleBackdrop()
+                    return true
+                }
                 return true
             }
-            if (dir === "left") return false
-            if (dir === "select") {
-                toggleBackdrop()
-                return true
-            }
+
             return true
         })
     }, [focus])
@@ -101,14 +105,16 @@ export function SettingsScreen() {
     return (
         <div class="flex max-w-[1380px] flex-col gap-8 px-12 py-10">
             <header>
-                <h1 class="text-4xl font-semibold tracking-[-0.02em] text-text">Settings</h1>
+                <h1 class="font-display text-4xl font-semibold tracking-[-0.02em] text-text">
+                    Settings
+                </h1>
                 <p class="mt-2 text-text-2">
                     Appearance, atmospheric backdrop, and playback runtime.
                 </p>
             </header>
 
             <section>
-                <h2 class="mb-3 text-sm font-medium tracking-[0.12em] text-text-3 uppercase">
+                <h2 class="font-display mb-3 text-sm font-medium tracking-[0.12em] text-text-3 uppercase">
                     Theme
                 </h2>
                 <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -162,7 +168,9 @@ export function SettingsScreen() {
                         <Image size={20} />
                     </div>
                     <div>
-                        <h2 class="text-lg font-medium text-text">Atmospheric Backdrop</h2>
+                        <h2 class="font-display text-lg font-medium text-text">
+                            Atmospheric Backdrop
+                        </h2>
                         <p class="mt-1 max-w-[720px] text-sm text-text-2">
                             Display the dark alpine backdrop (cloudbreaker-evening) behind
                             translucent panels. Automatically hidden during playback.
@@ -181,7 +189,9 @@ export function SettingsScreen() {
             </section>
 
             <section class="rounded-[var(--radius-lg)] border border-line bg-panel px-6 py-5">
-                <h2 class="text-sm font-medium tracking-[0.12em] text-text-3 uppercase">System</h2>
+                <h2 class="font-display text-sm font-medium tracking-[0.12em] text-text-3 uppercase">
+                    System
+                </h2>
                 <dl class="mt-4 grid grid-cols-3 gap-6">
                     <div>
                         <dt class="text-xs tracking-[0.08em] text-text-3 uppercase">Engine</dt>

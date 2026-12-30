@@ -2,10 +2,18 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { AddSourceModal, type AddTab } from "./components/AddSourceModal"
 import { Backdrop } from "./components/Backdrop"
 import { Sidebar } from "./components/Sidebar"
-import { handleRemoteKey, syncSidebarToRoute } from "./core/focus"
+import {
+    focusContent,
+    handleRemoteKey,
+    sidebarExpanded,
+    sidebarHovered,
+    sidebarPinned,
+    syncSidebarToRoute,
+} from "./core/focus"
 import { player } from "./core/player"
 import { activeRoute, navigate } from "./core/routes"
 import { initSources, sources } from "./core/sources"
+import { cn } from "./lib/cn"
 import { PlaceholderScreen } from "./screens/PlaceholderScreen"
 import { SettingsScreen } from "./screens/SettingsScreen"
 import { SourcesScreen } from "./screens/SourcesScreen"
@@ -44,6 +52,7 @@ export function App() {
     }
 
     const route = activeRoute.value
+    const drawerDimming = sidebarExpanded.value && !sidebarPinned.value
 
     return (
         <div class="relative h-screen w-screen overflow-hidden bg-transparent text-text">
@@ -63,7 +72,19 @@ export function App() {
             <Backdrop />
             <div id="shell" class="relative z-10 flex h-full w-full overflow-hidden bg-transparent">
                 <Sidebar />
-                <main class="min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-transparent">
+                <main
+                    onClick={() => {
+                        if (drawerDimming) {
+                            sidebarHovered.value = false
+                            focusContent()
+                        }
+                    }}
+                    class={cn(
+                        "min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-transparent transition-opacity duration-[220ms] ease-[var(--ease-tv)]",
+                        sidebarPinned.value ? "pl-[300px]" : "pl-[112px]",
+                        drawerDimming ? "opacity-25" : "opacity-100",
+                    )}
+                >
                     {route === "sources" ? (
                         <SourcesScreen onOpenAdd={openAddModal} />
                     ) : route === "settings" ? (

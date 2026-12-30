@@ -110,7 +110,7 @@ export function PlaceholderScreen({ route }: { route: RouteId }) {
                     </div>
                     <div>
                         <Badge tone="accent">Planned for v2</Badge>
-                        <h1 class="mt-3 text-3xl font-semibold tracking-[-0.02em] text-text">
+                        <h1 class="font-display mt-3 text-3xl font-semibold tracking-[-0.02em] text-text">
                             {info.title}
                         </h1>
                         <p class="mt-2 text-text-2">{info.description}</p>

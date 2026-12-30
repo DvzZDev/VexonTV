@@ -35,7 +35,10 @@
     --radius-lg: 20px;
     --radius-xl: 26px;
 
-    --ease-tv: cubic-bezier(0.32, 0.72, 0, 1);
+    --font-sans: "Geist", "SamsungOne", "Samsung Sans", system-ui, sans-serif;
+    --font-display: "Geist", "SamsungOne", "Samsung Sans", system-ui, sans-serif;
+
+    --ease-tv: cubic-bezier(0.22, 1, 0.36, 1);
 
     --shadow-focus: var(--t-shadow-focus);
     --shadow-card-focus: var(--t-shadow-card-focus);
@@ -49,8 +52,9 @@
     transform: scale(1.02);
     transition:
         transform 160ms var(--ease-tv),
-        box-shadow 160ms var(--ease-tv),
+        opacity 160ms var(--ease-tv),
         background-color 160ms var(--ease-tv),
+        border-color 160ms var(--ease-tv),
         color 160ms var(--ease-tv);
 }
 
@@ -60,10 +64,11 @@
     box-shadow: var(--t-shadow-card-focus);
     transform: scale(1.012);
     transition:
-        transform 180ms var(--ease-tv),
-        box-shadow 180ms var(--ease-tv),
-        background-color 180ms var(--ease-tv),
-        border-color 180ms var(--ease-tv);
+        transform 160ms var(--ease-tv),
+        opacity 160ms var(--ease-tv),
+        background-color 160ms var(--ease-tv),
+        border-color 160ms var(--ease-tv),
+        color 160ms var(--ease-tv);
 }
 
 @media (prefers-reduced-motion: reduce) {

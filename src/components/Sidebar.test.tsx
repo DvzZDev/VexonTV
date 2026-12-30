@@ -32,8 +32,10 @@ describe("Sidebar", () => {
         resetState()
     })
 
-    it("renders all seven nav items expanded with the focused item focused", () => {
+    it("renders the brand logo and all seven nav items expanded", () => {
         const { container, getByText } = render(<Sidebar />)
+
+        expect(container.querySelector('img[alt="VexonTV"]')).not.toBeNull()
 
         for (const label of [
             "Home",
@@ -47,15 +49,21 @@ describe("Sidebar", () => {
             expect(getByText(label)).not.toBeNull()
         }
 
-        const aside = container.querySelector("aside")
-        expect(aside?.className).toContain("w-[288px]")
+        const scrim = container.querySelector("[data-expanded]")
+        expect(scrim?.getAttribute("data-expanded")).toBe("true")
+        expect(scrim?.className).toContain("opacity-100")
 
         const buttons = container.querySelectorAll("button")
         const focused = Array.from(buttons).filter(
             (button) => button.getAttribute("data-focused") === "true",
         )
         expect(focused).toHaveLength(1)
-        expect(focused[0].textContent).toContain("Sources")
+        expect(focused[0].getAttribute("aria-label")).toBe("Sources")
+
+        const homeButton = container.querySelector("button[aria-label='Home']")
+        const homeLabel = homeButton?.children[1]
+        expect(homeLabel?.getAttribute("aria-hidden")).toBe("false")
+        expect(homeLabel?.className).toContain("opacity-100")
     })
 
     it("shows the live source count badge when sources exist", () => {
@@ -75,10 +83,38 @@ describe("Sidebar", () => {
         ]
 
         const { container } = render(<Sidebar />)
-        const sourcesButton = Array.from(container.querySelectorAll("button")).find((button) =>
-            button.textContent?.includes("Sources"),
-        )
+        const sourcesButton = container.querySelector("button[aria-label='Sources']")
         expect(sourcesButton?.textContent).toContain("2")
+        expect(sourcesButton?.querySelector('[aria-label="2 sources"]')).toBeNull()
+    })
+
+    it("floats icons over the backdrop with a hidden scrim when collapsed", () => {
+        focusZone.value = "content"
+        sources.value = [
+            {
+                id: "src-1",
+                name: "Primary",
+                kind: "m3u",
+                source: "url",
+            },
+        ]
+        const { container } = render(<Sidebar />)
+
+        const scrim = container.querySelector("[data-expanded]")
+        expect(scrim?.getAttribute("data-expanded")).toBe("false")
+        expect(scrim?.className).toContain("opacity-0")
+
+        const rail = container.querySelector("aside > div:not([aria-hidden])")
+        expect(rail?.className).toContain("w-[96px]")
+
+        const homeButton = container.querySelector("button[aria-label='Home']")
+        expect(homeButton?.getAttribute("title")).toBe("Home")
+        const homeLabel = homeButton?.children[1]
+        expect(homeLabel?.getAttribute("aria-hidden")).toBe("true")
+        expect(homeLabel?.className).toContain("opacity-0")
+
+        const sourcesButton = container.querySelector("button[aria-label='Sources']")
+        expect(sourcesButton?.querySelector('[aria-label="1 sources"]')).not.toBeNull()
     })
 
     it("shows the active theme label and Web engine status", () => {
@@ -98,25 +134,22 @@ describe("Sidebar", () => {
         expect(sidebarIndex.value).toBe(0)
     })
 
-    it("toggles sidebarPinned from the pin button", () => {
-        const { getByLabelText } = render(<Sidebar />)
+    it("does not render a desktop pin/collapse button", () => {
+        const { queryByLabelText } = render(<Sidebar />)
 
-        const pinButton = getByLabelText("Pin sidebar")
-        fireEvent.click(pinButton)
-
-        expect(sidebarPinned.value).toBe(true)
-        expect(getByLabelText("Unpin sidebar")).not.toBeNull()
+        expect(queryByLabelText("Pin sidebar")).toBeNull()
+        expect(queryByLabelText("Unpin sidebar")).toBeNull()
     })
 
-    it("collapses and hides text labels when content is focused and unpinned", () => {
+    it("expands on hover", () => {
         focusZone.value = "content"
-        const { container, queryByText } = render(<Sidebar />)
+        const { container } = render(<Sidebar />)
 
-        const aside = container.querySelector("aside")
-        expect(aside?.className).toContain("w-[88px]")
-        expect(queryByText("Home")).toBeNull()
+        const rail = container.querySelector("aside > div:not([aria-hidden])")
+        fireEvent.mouseEnter(rail as Element)
+        expect(sidebarHovered.value).toBe(true)
 
-        const homeButton = container.querySelector("button[title='Home']")
-        expect(homeButton).not.toBeNull()
+        fireEvent.mouseLeave(rail as Element)
+        expect(sidebarHovered.value).toBe(false)
     })
 })

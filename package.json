@@ -22,6 +22,7 @@
     "icon": "python3 tools/make-icon.py"
   },
   "dependencies": {
+    "@fontsource/geist": "^6.0.1",
     "@preact/signals": "^2.12.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

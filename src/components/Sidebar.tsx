@@ -1,22 +1,12 @@
 import type { JSX } from "preact"
-import {
-    Clock,
-    Heart,
-    Home,
-    Layers,
-    PanelLeftClose,
-    PanelLeftOpen,
-    Search,
-    Settings,
-    Tv,
-} from "lucide-preact"
+import { Clock, Heart, Home, Layers, Search, Settings, Tv } from "lucide-preact"
+import brandLogo from "../assets/brand.png"
 import {
     focusContent,
     focusZone,
     sidebarExpanded,
     sidebarHovered,
     sidebarIndex,
-    sidebarPinned,
     syncSidebarToRoute,
 } from "../core/focus"
 import { player } from "../core/player"
@@ -43,35 +33,6 @@ const NAV_ICONS: Record<RouteId, typeof Home> = {
     settings: Settings,
 }
 
-function emblem(): JSX.Element {
-    return (
-        <div class="w-9 h-9 rounded-xl bg-accent-soft border border-line-2 flex items-center justify-center text-accent shrink-0">
-            <svg
-                viewBox="0 0 24 24"
-                width="20"
-                height="20"
-                fill="none"
-                aria-hidden="true"
-                focusable="false"
-            >
-                <path
-                    d="M4.5 6.5 12 19l7.5-12.5"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                />
-                <path
-                    d="M8.5 6.5h7"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                />
-            </svg>
-        </div>
-    )
-}
-
 type NavRowProps = {
     item: NavItem
     globalIndex: number
@@ -95,128 +56,127 @@ function NavRow({ item, globalIndex, expanded }: NavRowProps) {
         <button
             type="button"
             onClick={handleClick}
+            aria-label={item.label}
             title={!expanded ? item.label : undefined}
             aria-current={active ? "page" : undefined}
             data-focused={focused ? "true" : undefined}
-            class={cn(
-                "h-[54px] rounded-[var(--radius-md)] relative flex items-center gap-3.5 px-4 w-full text-left transition-all duration-[180ms] ease-[var(--ease-tv)]",
-                !expanded && "justify-center px-0",
-                focused
-                    ? "tv-pill-focused border border-transparent"
-                    : active
-                      ? "bg-surface-2 border border-line-2 text-text"
-                      : "border border-transparent text-text-2 hover:bg-surface hover:text-text",
-            )}
+            class="group relative flex items-center gap-4 h-12 text-left rounded-[14px] outline-none cursor-pointer"
         >
-            {active && !focused && (
-                <span
-                    aria-hidden="true"
-                    class="w-[3px] h-6 rounded-r-full bg-accent absolute left-0"
-                />
-            )}
-            <Icon
-                size={22}
-                strokeWidth={1.9}
+            <span
                 aria-hidden="true"
-                class={cn("shrink-0", focused && "text-focus-text")}
-            />
-            {expanded && (
-                <span class="text-[18px] font-medium whitespace-nowrap truncate">{item.label}</span>
-            )}
-            {isSources && expanded && (
-                <span
-                    class={cn(
-                        "ml-auto text-[13px] font-semibold tabular-nums px-2.5 py-0.5 rounded-full",
-                        focused
-                            ? "bg-black/15 text-focus-text"
-                            : count > 0
-                              ? "bg-accent-soft text-accent"
-                              : "bg-surface-2 text-text-3",
-                    )}
-                >
-                    {count}
-                </span>
-            )}
-            {isSources && !expanded && count > 0 && (
-                <span
-                    class="min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-bold flex items-center justify-center absolute top-2 right-2 bg-accent text-on-accent"
-                    aria-label={`${count} sources`}
-                >
-                    {count}
-                </span>
-            )}
+                class={cn(
+                    "w-12 h-12 rounded-[14px] relative flex items-center justify-center shrink-0 transition-[transform,background-color,color] duration-[170ms] ease-[var(--ease-tv)]",
+                    focused || active
+                        ? "bg-focus-bg text-focus-text shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
+                        : "bg-transparent text-white/60 group-hover:text-white/95",
+                    focused ? "scale-[1.07]" : "scale-100",
+                )}
+            >
+                <Icon size={22} strokeWidth={1.9} aria-hidden="true" class="shrink-0" />
+                {isSources && count > 0 && !expanded && (
+                    <span
+                        class="min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-bold flex items-center justify-center absolute -top-1 -right-1 bg-accent text-on-accent"
+                        aria-label={`${count} sources`}
+                    >
+                        {count}
+                    </span>
+                )}
+            </span>
+            <span
+                aria-hidden={!expanded}
+                class={cn(
+                    "font-display text-[19px] tracking-[-0.01em] whitespace-nowrap transition-[transform,opacity,color] duration-[200ms] ease-[var(--ease-tv)] flex items-center gap-2.5",
+                    expanded
+                        ? "opacity-100 translate-x-0"
+                        : "opacity-0 -translate-x-2.5 pointer-events-none",
+                    focused || active
+                        ? "font-semibold text-white"
+                        : "font-medium text-white/55 group-hover:text-white/90",
+                )}
+            >
+                <span>{item.label}</span>
+                {isSources && count > 0 && (
+                    <span class="text-[12px] font-semibold tabular-nums px-2 py-0.5 rounded-full bg-white/12 text-white/80">
+                        {count}
+                    </span>
+                )}
+            </span>
         </button>
+    )
+}
+
+function SidebarHeader({ expanded }: { expanded: boolean }): JSX.Element {
+    return (
+        <div class="pt-8 px-6 flex items-center gap-3.5 shrink-0">
+            <img
+                src={brandLogo}
+                alt="VexonTV"
+                class="w-11 h-11 object-contain shrink-0 drop-shadow-[0_6px_16px_rgba(0,0,0,0.65)]"
+            />
+            <div
+                aria-hidden={!expanded}
+                class={cn(
+                    "flex flex-1 min-w-0 items-center gap-2 whitespace-nowrap transition-[transform,opacity] duration-[200ms] ease-[var(--ease-tv)]",
+                    expanded
+                        ? "opacity-100 translate-x-0"
+                        : "opacity-0 -translate-x-2.5 pointer-events-none",
+                )}
+            >
+                <span class="font-display text-[22px] font-bold tracking-[-0.02em] text-white">
+                    Vexon<span class="text-accent">TV</span>
+                </span>
+            </div>
+        </div>
     )
 }
 
 export function Sidebar() {
     const expanded = sidebarExpanded.value
-    const pinned = sidebarPinned.value
     const theme = activeThemeMeta.value
     const hardware = player.hardware()
     const engineLabel = hardware ? "AVPlay" : "Web"
 
     return (
         <aside
-            class={cn(
-                "h-full flex flex-col shrink-0 bg-rail border-r border-line overflow-hidden transition-[width] duration-[220ms] ease-[var(--ease-tv)]",
-                expanded ? "w-[288px]" : "w-[88px]",
-            )}
+            class="fixed inset-y-0 left-0 z-30 flex flex-col select-none pointer-events-none"
             aria-label="Primary navigation"
-            onMouseEnter={() => {
-                sidebarHovered.value = true
-            }}
-            onMouseLeave={() => {
-                sidebarHovered.value = false
-            }}
         >
-            <div class="h-[84px] px-4 flex items-center gap-3 shrink-0">
-                {emblem()}
-                {expanded && (
-                    <>
-                        <div class="flex items-baseline min-w-0">
-                            <span class="font-bold tracking-[0.16em] text-[17px] text-text">
-                                VEXON
-                            </span>
-                            <span class="font-bold tracking-[0.16em] text-[17px] text-accent">
-                                TV
-                            </span>
-                            <span class="ml-2 self-center text-[11px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-surface-2 border border-line text-text-3">
-                                v2
-                            </span>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                sidebarPinned.value = !sidebarPinned.value
-                            }}
-                            aria-label={pinned ? "Unpin sidebar" : "Pin sidebar"}
-                            title={pinned ? "Unpin sidebar" : "Pin sidebar"}
-                            class="ml-auto w-9 h-9 shrink-0 rounded-[var(--radius-sm)] flex items-center justify-center border border-line bg-surface/60 text-text-2 hover:bg-surface-2 hover:text-text transition-colors duration-[180ms] ease-[var(--ease-tv)]"
-                        >
-                            {pinned ? (
-                                <PanelLeftClose size={18} strokeWidth={1.9} />
-                            ) : (
-                                <PanelLeftOpen size={18} strokeWidth={1.9} />
-                            )}
-                        </button>
-                    </>
+            <div
+                aria-hidden="true"
+                data-expanded={expanded ? "true" : "false"}
+                class={cn(
+                    "fixed inset-y-0 left-0 w-[360px] pointer-events-none transition-[transform,opacity] duration-[220ms] ease-[var(--ease-tv)] will-change-[transform,opacity]",
+                    expanded ? "opacity-100 translate-x-0" : "opacity-0 -translate-x-6",
                 )}
-            </div>
+                style={{
+                    backgroundImage:
+                        "linear-gradient(90deg, rgba(4, 6, 10, 0.96) 0%, rgba(4, 6, 10, 0.9) 62%, rgba(4, 6, 10, 0.45) 84%, transparent 100%)",
+                }}
+            />
+            <div
+                class={cn(
+                    "relative z-10 h-full flex flex-col pointer-events-auto",
+                    expanded ? "w-[300px]" : "w-[96px]",
+                )}
+                onMouseEnter={() => {
+                    sidebarHovered.value = true
+                }}
+                onMouseLeave={() => {
+                    sidebarHovered.value = false
+                }}
+            >
+                <SidebarHeader expanded={expanded} />
 
-            <nav class="flex flex-col gap-1.5 px-3 py-2" aria-label="Main navigation">
-                {MAIN_NAV_ITEMS.map((item) => (
-                    <NavRow
-                        key={item.id}
-                        item={item}
-                        globalIndex={NAV_ITEMS.findIndex((nav) => nav.id === item.id)}
-                        expanded={expanded}
-                    />
-                ))}
-            </nav>
-
-            <div class="mt-auto border-t border-line pt-3 pb-4 px-3 flex flex-col gap-2 shrink-0">
-                <div class="flex flex-col gap-1.5">
+                <nav class="my-auto px-5 flex flex-col gap-3" aria-label="Main navigation">
+                    {MAIN_NAV_ITEMS.map((item) => (
+                        <NavRow
+                            key={item.id}
+                            item={item}
+                            globalIndex={NAV_ITEMS.findIndex((nav) => nav.id === item.id)}
+                            expanded={expanded}
+                        />
+                    ))}
+                    <div aria-hidden="true" class="w-5 h-px bg-white/15 my-1 ml-[14px]" />
                     {FOOTER_NAV_ITEMS.map((item, index) => (
                         <NavRow
                             key={item.id}
@@ -225,40 +185,31 @@ export function Sidebar() {
                             expanded={expanded}
                         />
                     ))}
+                </nav>
+
+                <div class="pb-7 px-6 flex items-center gap-3 shrink-0">
+                    <span
+                        aria-hidden="true"
+                        class="w-2.5 h-2.5 rounded-full ml-[18px] shrink-0"
+                        style={{
+                            backgroundColor: theme.swatch,
+                            boxShadow: `0 0 10px ${theme.swatch}`,
+                        }}
+                    />
+                    <span
+                        aria-hidden={!expanded}
+                        class={cn(
+                            "text-[13px] font-medium text-text-2 whitespace-nowrap transition-[transform,opacity] duration-[200ms] ease-[var(--ease-tv)] flex items-center gap-1.5",
+                            expanded
+                                ? "opacity-100 translate-x-0"
+                                : "opacity-0 -translate-x-2.5 pointer-events-none",
+                        )}
+                    >
+                        <span>{theme.label}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{engineLabel}</span>
+                    </span>
                 </div>
-                {expanded ? (
-                    <div class="flex items-center gap-2 px-4 h-8 min-w-0">
-                        <span
-                            aria-hidden="true"
-                            class="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: theme.swatch }}
-                        />
-                        <span class="text-[13px] font-medium text-text-2 truncate">
-                            {theme.label}
-                        </span>
-                        <span class="ml-auto flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider shrink-0">
-                            <span
-                                aria-hidden="true"
-                                class={cn(
-                                    "w-1.5 h-1.5 rounded-full",
-                                    hardware ? "bg-ok" : "bg-warn",
-                                )}
-                            />
-                            <span class={hardware ? "text-ok" : "text-warn"}>{engineLabel}</span>
-                        </span>
-                    </div>
-                ) : (
-                    <div class="flex justify-center py-2" title={`${theme.label} · ${engineLabel}`}>
-                        <span
-                            aria-hidden="true"
-                            class="w-3 h-3 rounded-full"
-                            style={{
-                                backgroundColor: theme.swatch,
-                                boxShadow: `0 0 10px ${theme.swatch}`,
-                            }}
-                        />
-                    </div>
-                )}
             </div>
         </aside>
     )

@@ -14,7 +14,7 @@ export type ContentFocusPos = {
 
 export type ZoneHandler = (dir: Direction) => boolean | void
 
-export const focusZone = signal<FocusZone>("sidebar")
+export const focusZone = signal<FocusZone>("content")
 
 export const sidebarIndex = signal<number>(NAV_ITEMS.findIndex((item) => item.id === "sources"))
 

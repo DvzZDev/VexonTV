@@ -309,7 +309,9 @@ export function SourcesScreen({ onOpenAdd }: { onOpenAdd: (tab?: AddTab) => void
             <div class="mx-auto w-full max-w-[1380px]">
                 <div class="mb-8 flex items-end justify-between gap-6">
                     <div>
-                        <h1 class="text-4xl font-semibold tracking-[-0.02em] text-text">Sources</h1>
+                        <h1 class="font-display text-4xl font-semibold tracking-[-0.02em] text-text">
+                            Sources
+                        </h1>
                         <p class="mt-2 text-[15px] text-text-2">{subtitle}</p>
                     </div>
                     <div class="flex shrink-0 items-center gap-3">
@@ -341,7 +343,7 @@ export function SourcesScreen({ onOpenAdd }: { onOpenAdd: (tab?: AddTab) => void
                             <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-[var(--radius-lg)] border border-line-2 bg-surface-2 text-accent">
                                 <Layers size={30} />
                             </div>
-                            <h2 class="mt-6 text-2xl font-semibold tracking-[-0.01em] text-text">
+                            <h2 class="font-display mt-6 text-2xl font-semibold tracking-[-0.01em] text-text">
                                 No TV sources connected yet
                             </h2>
                             <p class="mx-auto mt-3 max-w-[520px] text-[15px] leading-relaxed text-text-2">
@@ -397,7 +399,7 @@ export function SourcesScreen({ onOpenAdd }: { onOpenAdd: (tab?: AddTab) => void
                                     }}
                                     data-source-id={source.id}
                                     class={cn(
-                                        "flex min-h-[96px] items-center gap-6 rounded-[var(--radius-lg)] border border-line bg-panel px-6 py-4 transition-all duration-[180ms]",
+                                        "flex min-h-[96px] items-center gap-6 rounded-[var(--radius-lg)] border border-line bg-panel px-6 py-4 transition-[transform,opacity,background-color,border-color,color] duration-[170ms] ease-[var(--ease-tv)]",
                                         rowFocused && "tv-card-focused",
                                     )}
                                 >
