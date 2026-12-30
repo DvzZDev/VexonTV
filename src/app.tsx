@@ -12,7 +12,7 @@ import {
     syncSidebarToRoute,
 } from "./core/focus"
 import { initLibrary } from "./core/library"
-import { handlePlayError, handlePlayStarted, isPlayerOpen } from "./core/playback"
+import { handlePlayError, handlePlayStarted, isPlayerOpen, stopDevPlayback } from "./core/playback"
 import { player } from "./core/player"
 import { activeRoute, navigate } from "./core/routes"
 import { initSources, sources } from "./core/sources"
@@ -48,6 +48,7 @@ export function App() {
         window.addEventListener("keydown", handleRemoteKey)
         return () => {
             window.removeEventListener("keydown", handleRemoteKey)
+            stopDevPlayback()
             player.stop()
         }
     }, [])

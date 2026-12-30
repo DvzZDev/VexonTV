@@ -22,11 +22,18 @@ export const zapQueue = signal<PlayableItem[]>([])
 export const zapOpen = signal<boolean>(false)
 export const nowProgram = signal<Program | null>(null)
 export const nextProgram = signal<Program | null>(null)
+export const activeEngineLabel = signal<string | null>(null)
 
 export const isPlayerOpen = computed<boolean>(() => playingItem.value !== null)
 
 let previewEpgSeq = 0
 let playSeq = 0
+let stopDevRef: (() => void) | null = null
+
+export function stopDevPlayback(): void {
+    stopDevRef?.()
+    activeEngineLabel.value = null
+}
 
 function sameItem(a: PlayableItem | null, b: PlayableItem | null): boolean {
     if (!a || !b) return false
@@ -72,6 +79,7 @@ function buildFallbackQueue(sourceId: string, channel: Channel): PlayableItem[] 
 }
 
 function startStream(item: PlayableItem, seq: number): void {
+    stopDevPlayback()
     const source = sources.value.find((s) => s.id === item.sourceId)
     const resolve =
         !item.channel.url && source?.kind === "stalker"
@@ -83,7 +91,42 @@ function startStream(item: PlayableItem, seq: number): void {
             if (seq !== playSeq) return
             if (!url) throw new Error("No stream address available")
             syncDisplayMethod()
-            player.play(url)
+            if (import.meta.env.DEV && import.meta.env.MODE !== "test" && !player.hardware()) {
+                const videoEl = document.getElementById("videoPlayer") as HTMLVideoElement | null
+                if (videoEl) {
+                    activeEngineLabel.value = "Web"
+                    void import("./devPlayer")
+                        .then((mod) => {
+                            if (seq !== playSeq) return
+                            stopDevRef = mod.stopDevEngine
+                            mod.playWithDevEngine(url, videoEl, {
+                                onStart: () => {
+                                    if (seq !== playSeq) return
+                                    handlePlayStarted()
+                                },
+                                onError: (msg) => {
+                                    if (seq !== playSeq) return
+                                    handlePlayError(msg)
+                                },
+                                onEngine: (label) => {
+                                    if (seq !== playSeq) return
+                                    activeEngineLabel.value = label
+                                },
+                            })
+                        })
+                        .catch((error: unknown) => {
+                            if (seq !== playSeq) return
+                            const message = error instanceof Error ? error.message : String(error)
+                            handlePlayError(message)
+                        })
+                } else {
+                    activeEngineLabel.value = null
+                    player.play(url)
+                }
+            } else {
+                activeEngineLabel.value = null
+                player.play(url)
+            }
             void api
                 .loadNowPlaying(url)
                 .then((list) => {
@@ -161,6 +204,7 @@ export function exitPlayer(): void {
     playError.value = null
     nowProgram.value = null
     nextProgram.value = null
+    stopDevPlayback()
     player.stop()
     document.body.classList.remove("playing")
     closeModalFocus()
@@ -205,5 +249,6 @@ export function resetPlaybackState(): void {
     zapOpen.value = false
     nowProgram.value = null
     nextProgram.value = null
+    stopDevPlayback()
     document.body.classList.remove("playing")
 }

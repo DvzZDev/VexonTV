@@ -11,6 +11,7 @@ import {
     toggleFavorite,
 } from "../core/library"
 import {
+    activeEngineLabel,
     exitPlayer,
     formatProgramClock,
     isSameChannel,
@@ -313,7 +314,7 @@ export function PlayerOverlay() {
     const program = nowProgram.value
     const next = nextProgram.value
     const progress = programProgress(program)
-    const engineLabel = player.hardware() ? "AVPlay" : "Web"
+    const engineLabel = player.hardware() ? "AVPlay" : (activeEngineLabel.value ?? "Web")
     const showHud = overlayVisible && status !== "error" && !guideOpen
 
     const renderCategoryButton = (cat: (typeof orderedCategories)[number], index: number) => {
