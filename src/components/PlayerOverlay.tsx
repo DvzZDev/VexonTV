@@ -108,13 +108,15 @@ export function PlayerOverlay() {
             if (cat) scrollFocusedIntoView(catRefs.current[cat.key] ?? null)
             return
         }
+        const activeCat = categories.find((cat) => cat.key === zapCatKey)
+        if (activeCat) scrollFocusedIntoView(catRefs.current[activeCat.key] ?? null)
         const entry = zapItems[chanIndex]
         if (entry) {
             scrollFocusedIntoView(
                 chanRefs.current[`${entry.sourceId}:${channelKey(entry.channel)}`] ?? null,
             )
         }
-    }, [guideOpen, zapColumn, catIndex, chanIndex, categories, zapItems])
+    }, [guideOpen, zapColumn, zapCatKey, catIndex, chanIndex, categories, zapItems])
 
     useEffect(() => {
         if (guideOpen && chanIndex >= chanLimit - 12 && chanLimit < zapItems.length) {
@@ -224,6 +226,11 @@ export function PlayerOverlay() {
 
             if (dir === "left") {
                 setZapColumn("cats")
+                return true
+            }
+            if (dir === "right") {
+                zapOpen.value = false
+                showOverlay()
                 return true
             }
             if (dir === "up") {
@@ -352,9 +359,9 @@ export function PlayerOverlay() {
             {guideOpen && (
                 <div
                     id="zapPanel"
-                    class="fixed inset-y-0 left-0 flex w-[760px] max-w-[92vw] gap-0 bg-gradient-to-r from-[#05070c]/96 via-[#05070c]/90 to-[#05070c]/45 px-8 py-8 backdrop-blur-sm tv-panel-left"
+                    class="fixed inset-y-0 left-0 flex w-[840px] max-w-[92vw] gap-0 bg-gradient-to-r from-[#05070c]/96 via-[#05070c]/88 to-transparent px-8 py-8 tv-panel-left"
                 >
-                    <div class="flex w-[240px] shrink-0 flex-col gap-1.5 overflow-y-auto pr-5 border-r border-white/10">
+                    <div class="tv-scroll flex w-[240px] shrink-0 flex-col gap-1.5 overflow-y-auto pr-5 border-r border-white/10">
                         <div class="pb-3 text-[12px] font-semibold uppercase tracking-[0.12em] text-white/45">
                             Categories
                         </div>
@@ -376,12 +383,12 @@ export function PlayerOverlay() {
                                         setZapColumn("channels")
                                     }}
                                     class={cn(
-                                        "flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-[15px] transition-[transform,background-color,color] duration-[150ms] ease-[var(--ease-tv)]",
+                                        "flex items-center justify-between gap-2 border-l-2 border-transparent px-3.5 py-2.5 text-left text-[15px] transition-[background-color,border-color,color] duration-[150ms] ease-[var(--ease-tv)]",
                                         focused
-                                            ? "bg-focus-bg text-focus-text font-semibold scale-[1.02]"
+                                            ? "border-white bg-gradient-to-r from-white/14 to-transparent text-white font-semibold"
                                             : selected
-                                              ? "bg-white/14 text-white font-medium"
-                                              : "text-white/65 hover:bg-white/[0.06] hover:text-white",
+                                              ? "bg-white/[0.06] text-white font-medium"
+                                              : "text-white/65 hover:bg-white/[0.04] hover:text-white",
                                     )}
                                 >
                                     <span class="truncate">{cat.label}</span>
@@ -399,10 +406,10 @@ export function PlayerOverlay() {
                                 {categories.find((c) => c.key === zapCatKey)?.label ?? "Channels"}
                             </span>
                             <span class="shrink-0 text-[12px] text-white/45">
-                                OK watch · BACK close
+                                OK watch · → / BACK close
                             </span>
                         </div>
-                        <div class="flex flex-1 flex-col gap-1.5 overflow-y-auto pr-2">
+                        <div class="tv-scroll flex flex-1 flex-col gap-1.5 overflow-y-auto pr-2">
                             {visibleZapItems.length === 0 ? (
                                 <p class="py-6 text-[14px] text-white/50">No channels here yet.</p>
                             ) : (
@@ -428,18 +435,19 @@ export function PlayerOverlay() {
                                                 showOverlay()
                                             }}
                                             class={cn(
-                                                "flex items-center gap-3 rounded-xl px-3 py-2 text-left transition-[transform,background-color,color] duration-[150ms] ease-[var(--ease-tv)]",
+                                                "flex items-center gap-3 border-l-2 border-transparent px-3 py-2 text-left transition-[background-color,border-color,color] duration-[150ms] ease-[var(--ease-tv)]",
                                                 focused
-                                                    ? "bg-focus-bg text-focus-text scale-[1.01]"
+                                                    ? "border-white bg-gradient-to-r from-white/14 to-transparent text-white"
                                                     : isPlaying
-                                                      ? "bg-white/14 text-white"
-                                                      : "text-white/80 hover:bg-white/[0.06]",
+                                                      ? "bg-white/[0.06] text-white"
+                                                      : "text-white/80 hover:bg-white/[0.04]",
                                             )}
                                         >
                                             <ChannelLogo
                                                 src={entry.channel.logo}
                                                 name={entry.channel.name}
                                                 size="sm"
+                                                plain
                                             />
                                             <span class="min-w-0 flex-1">
                                                 <span class="flex items-center gap-1.5 truncate text-[15px] font-medium">
@@ -452,7 +460,7 @@ export function PlayerOverlay() {
                                                             class={cn(
                                                                 "shrink-0 fill-current",
                                                                 focused
-                                                                    ? "text-focus-text"
+                                                                    ? "text-white"
                                                                     : "text-warn",
                                                             )}
                                                         />
@@ -461,9 +469,7 @@ export function PlayerOverlay() {
                                                 <span
                                                     class={cn(
                                                         "block truncate text-[12px]",
-                                                        focused
-                                                            ? "text-focus-text/70"
-                                                            : "text-white/45",
+                                                        focused ? "text-white/70" : "text-white/45",
                                                     )}
                                                 >
                                                     {entry.channel.group || "Other"}
@@ -474,7 +480,7 @@ export function PlayerOverlay() {
                                                     size={14}
                                                     class={cn(
                                                         "shrink-0 fill-current",
-                                                        focused ? "text-focus-text" : "text-accent",
+                                                        focused ? "text-white" : "text-accent",
                                                     )}
                                                 />
                                             )}
