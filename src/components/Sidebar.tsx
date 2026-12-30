@@ -1,6 +1,5 @@
 import type { JSX } from "preact"
 import { Home, Layers, Search, Settings, Tv } from "lucide-preact"
-import brandLogo from "../assets/brand.png"
 import {
     focusContent,
     focusZone,
@@ -103,11 +102,11 @@ function NavRow({ item, globalIndex, expanded }: NavRowProps) {
     )
 }
 
-function SidebarHeader({ expanded }: { expanded: boolean }): JSX.Element {
+function SidebarHeader({ expanded, logo }: { expanded: boolean; logo: string }): JSX.Element {
     return (
         <div class="pt-8 px-6 flex items-center gap-3.5 shrink-0">
             <img
-                src={brandLogo}
+                src={logo}
                 alt="VexonTV"
                 class="w-11 h-11 object-contain shrink-0 drop-shadow-[0_6px_16px_rgba(0,0,0,0.65)]"
             />
@@ -163,7 +162,7 @@ export function Sidebar() {
                     sidebarHovered.value = false
                 }}
             >
-                <SidebarHeader expanded={expanded} />
+                <SidebarHeader expanded={expanded} logo={theme.logo} />
 
                 <nav class="my-auto px-5 flex flex-col gap-3" aria-label="Main navigation">
                     {MAIN_NAV_ITEMS.map((item) => (

@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render } from "@testing-library/preact"
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/preact"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { focusZone, sidebarHovered, sidebarIndex, sidebarPinned } from "../core/focus"
 import { activeRoute, NAV_ITEMS } from "../core/routes"
 import { resetSourcesState, sources } from "../core/sources"
-import { themeId } from "../theme/themes"
+import { activeThemeMeta, themeId } from "../theme/themes"
 import { Sidebar } from "./Sidebar"
 
 vi.mock("../core/player", () => ({
@@ -114,6 +114,19 @@ describe("Sidebar", () => {
 
         expect(getByText("Midnight")).not.toBeNull()
         expect(getByText("Web")).not.toBeNull()
+    })
+
+    it("updates the brand logo when the active theme changes", async () => {
+        const { container } = render(<Sidebar />)
+        const logo = container.querySelector('img[alt="VexonTV"]')
+        expect(logo?.getAttribute("src")).toBe(activeThemeMeta.value.logo)
+        const midnightSrc = logo?.getAttribute("src")
+
+        themeId.value = "amber"
+        await waitFor(() => {
+            expect(logo?.getAttribute("src")).toBe(activeThemeMeta.value.logo)
+        })
+        expect(logo?.getAttribute("src")).not.toBe(midnightSrc)
     })
 
     it("navigates and moves focus to content when clicking a nav item", () => {

@@ -1,4 +1,8 @@
 import { computed, signal } from "@preact/signals"
+import brandAmber from "../assets/brand-amber.webp"
+import brandAurora from "../assets/brand-aurora.webp"
+import brandMidnight from "../assets/brand-midnight.webp"
+import brandObsidian from "../assets/brand-obsidian.webp"
 import { readStorage, writeStorage } from "../core/tizen"
 
 export type ThemeId = "midnight" | "obsidian" | "aurora" | "amber"
@@ -10,6 +14,7 @@ export type ThemeMeta = {
     swatch: string
     bgPreview: string
     defaultBackdrop: boolean
+    logo: string
 }
 
 export const THEMES: ThemeMeta[] = [
@@ -20,6 +25,7 @@ export const THEMES: ThemeMeta[] = [
         swatch: "#8ab4f8",
         bgPreview: "#07090d",
         defaultBackdrop: true,
+        logo: brandMidnight,
     },
     {
         id: "obsidian",
@@ -28,6 +34,7 @@ export const THEMES: ThemeMeta[] = [
         swatch: "#e4e4e7",
         bgPreview: "#050506",
         defaultBackdrop: true,
+        logo: brandObsidian,
     },
     {
         id: "aurora",
@@ -36,6 +43,7 @@ export const THEMES: ThemeMeta[] = [
         swatch: "#2dd4bf",
         bgPreview: "#050b0e",
         defaultBackdrop: true,
+        logo: brandAurora,
     },
     {
         id: "amber",
@@ -44,6 +52,7 @@ export const THEMES: ThemeMeta[] = [
         swatch: "#febc06",
         bgPreview: "#090806",
         defaultBackdrop: true,
+        logo: brandAmber,
     },
 ]
 
