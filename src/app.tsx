@@ -11,14 +11,21 @@ import {
     sidebarPinned,
     syncSidebarToRoute,
 } from "./core/focus"
-import { initLibrary } from "./core/library"
-import { handlePlayError, handlePlayStarted, isPlayerOpen, stopDevPlayback } from "./core/playback"
+import { autoplayLast, initLibrary, lastPlayed } from "./core/library"
+import {
+    handlePlayEnded,
+    handlePlayError,
+    handlePlayStarted,
+    isPlayerOpen,
+    playChannel,
+    stopDevPlayback,
+} from "./core/playback"
 import { player } from "./core/player"
 import { activeRoute, navigate } from "./core/routes"
 import { initSources, sources } from "./core/sources"
 import { cn } from "./lib/cn"
+import { HomeScreen } from "./screens/HomeScreen"
 import { LiveTvScreen } from "./screens/LiveTvScreen"
-import { PlaceholderScreen } from "./screens/PlaceholderScreen"
 import { SettingsScreen } from "./screens/SettingsScreen"
 import { SourcesScreen } from "./screens/SourcesScreen"
 import { initTheme } from "./theme/themes"
@@ -36,6 +43,10 @@ export function App() {
         const initialRoute = sources.value.length === 0 ? "sources" : "home"
         navigate(initialRoute)
         syncSidebarToRoute(initialRoute)
+        const last = lastPlayed.value
+        if (autoplayLast.value && last && sources.value.some((s) => s.id === last.sourceId)) {
+            playChannel(last.sourceId, last.channel)
+        }
     }, [])
 
     useEffect(() => {
@@ -43,6 +54,7 @@ export function App() {
             player.init(videoRef.current, {
                 onStart: handlePlayStarted,
                 onError: handlePlayError,
+                onEnd: handlePlayEnded,
             })
         }
         window.addEventListener("keydown", handleRemoteKey)
@@ -112,7 +124,7 @@ export function App() {
                         ) : route === "settings" ? (
                             <SettingsScreen />
                         ) : (
-                            <PlaceholderScreen key={route} route={route} />
+                            <HomeScreen />
                         )}
                     </div>
                 </main>

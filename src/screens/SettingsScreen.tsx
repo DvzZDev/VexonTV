@@ -1,4 +1,4 @@
-import { Image } from "lucide-preact"
+import { Image, Maximize2, Play } from "lucide-preact"
 import { useEffect, useState } from "preact/hooks"
 import { Button } from "../components/ui/Button"
 import {
@@ -8,6 +8,14 @@ import {
     setContentFocus,
     type ContentFocusPos,
 } from "../core/focus"
+import {
+    autoplayLast,
+    DISPLAY_METHOD_LABELS,
+    DISPLAY_METHODS,
+    displayMethod,
+    setDisplayMethodPref,
+    toggleAutoplayLast,
+} from "../core/library"
 import { player } from "../core/player"
 import { sourceCount } from "../core/sources"
 import { cn } from "../lib/cn"
@@ -26,6 +34,14 @@ function clampThemeIndex(index: number): number {
     return Math.min(Math.max(index, 0), THEMES.length - 1)
 }
 
+function clampAspectIndex(index: number): number {
+    return Math.min(Math.max(index, 0), DISPLAY_METHODS.length - 1)
+}
+
+function activeAspectIndex(): number {
+    return clampAspectIndex(DISPLAY_METHODS.indexOf(displayMethod.value))
+}
+
 function isThemesSection(section: string): boolean {
     return section === "themes"
 }
@@ -42,6 +58,8 @@ export function SettingsScreen() {
 
     useEffect(() => {
         return registerZoneHandler("content", (dir) => {
+            if (dir === "back") return false
+
             if (isThemesSection(focus.section)) {
                 const index = clampThemeIndex(focus.index)
                 if (dir === "left") {
@@ -74,9 +92,59 @@ export function SettingsScreen() {
                     commitFocus({ section: "themes", index: clampThemeIndex(activeIndex) })
                     return true
                 }
+                if (dir === "down") {
+                    commitFocus({ section: "autoplay", index: 0 })
+                    return true
+                }
                 if (dir === "left") return false
                 if (dir === "select") {
                     toggleBackdrop()
+                    commitFocus({ section: "backdrop", index: 0 })
+                    return true
+                }
+                return true
+            }
+
+            if (focus.section === "autoplay") {
+                if (dir === "up") {
+                    commitFocus({ section: "backdrop", index: 0 })
+                    return true
+                }
+                if (dir === "down") {
+                    commitFocus({ section: "aspect", index: activeAspectIndex() })
+                    return true
+                }
+                if (dir === "left") return false
+                if (dir === "select") {
+                    toggleAutoplayLast()
+                    commitFocus({ section: "autoplay", index: 0 })
+                    return true
+                }
+                return true
+            }
+
+            if (focus.section === "aspect") {
+                const index = clampAspectIndex(focus.index)
+                if (dir === "up") {
+                    commitFocus({ section: "autoplay", index: 0 })
+                    return true
+                }
+                if (dir === "down") return true
+                if (dir === "left") {
+                    if (index === 0) return false
+                    commitFocus({ section: "aspect", index: index - 1 })
+                    return true
+                }
+                if (dir === "right") {
+                    commitFocus({
+                        section: "aspect",
+                        index: Math.min(DISPLAY_METHODS.length - 1, index + 1),
+                    })
+                    return true
+                }
+                if (dir === "select") {
+                    setDisplayMethodPref(DISPLAY_METHODS[index])
+                    commitFocus({ section: "aspect", index })
                     return true
                 }
                 return true
@@ -90,6 +158,10 @@ export function SettingsScreen() {
     const activeIndex = clampThemeIndex(focus.index)
     const themesFocused = inContent && isThemesSection(focus.section)
     const backdropFocused = inContent && focus.section === "backdrop"
+    const autoplayFocused = inContent && focus.section === "autoplay"
+    const aspectFocused = inContent && focus.section === "aspect"
+    const aspectIndex =
+        focus.section === "aspect" ? clampAspectIndex(focus.index) : activeAspectIndex()
 
     function selectTheme(theme: ThemeMeta, index: number): void {
         setTheme(theme.id)
@@ -99,6 +171,17 @@ export function SettingsScreen() {
     function selectBackdrop(): void {
         toggleBackdrop()
         commitFocus({ section: "backdrop", index: 0 })
+    }
+
+    function selectAutoplay(): void {
+        toggleAutoplayLast()
+        commitFocus({ section: "autoplay", index: 0 })
+    }
+
+    function selectAspect(index: number): void {
+        const next = clampAspectIndex(index)
+        setDisplayMethodPref(DISPLAY_METHODS[next])
+        commitFocus({ section: "aspect", index: next })
     }
 
     return (
@@ -190,6 +273,82 @@ export function SettingsScreen() {
                 >
                     {backdropEnabled.value ? "On" : "Off"}
                 </Button>
+            </section>
+
+            <section class="rounded-2xl bg-panel px-6 py-5">
+                <h2 class="font-display mb-4 text-sm font-medium tracking-[0.12em] text-text-3 uppercase">
+                    Playback
+                </h2>
+                <div class="grid gap-4">
+                    <div
+                        class={cn(
+                            "flex items-center justify-between gap-6 rounded-xl bg-white/[0.05] px-4 py-3",
+                            autoplayFocused && "tv-card-focused",
+                        )}
+                    >
+                        <div class="flex items-start gap-4">
+                            <div class="rounded-xl bg-white/[0.05] p-2.5 text-text-2">
+                                <Play size={20} />
+                            </div>
+                            <div>
+                                <h3 class="font-display text-lg font-medium text-text">
+                                    Autoplay last channel
+                                </h3>
+                                <p class="mt-1 max-w-[720px] text-sm text-text-2">
+                                    Resume the last played channel when the app starts.
+                                </p>
+                            </div>
+                        </div>
+                        <Button
+                            variant={autoplayLast.value ? "primary" : "secondary"}
+                            size="lg"
+                            focused={autoplayFocused}
+                            aria-pressed={autoplayLast.value}
+                            onClick={selectAutoplay}
+                        >
+                            {autoplayLast.value ? "On" : "Off"}
+                        </Button>
+                    </div>
+
+                    <div
+                        class={cn(
+                            "flex items-center justify-between gap-6 rounded-xl bg-white/[0.05] px-4 py-3",
+                            aspectFocused && "tv-card-focused",
+                        )}
+                    >
+                        <div class="flex items-start gap-4">
+                            <div class="rounded-xl bg-white/[0.05] p-2.5 text-text-2">
+                                <Maximize2 size={20} />
+                            </div>
+                            <div>
+                                <h3 class="font-display text-lg font-medium text-text">
+                                    Video Aspect Ratio
+                                </h3>
+                                <p class="mt-1 max-w-[720px] text-sm text-text-2">
+                                    Choose how live channels fit the screen.
+                                </p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            {DISPLAY_METHODS.map((method, index) => {
+                                const active = displayMethod.value === method
+                                const focused = aspectFocused && aspectIndex === index
+                                return (
+                                    <Button
+                                        key={method}
+                                        variant={active ? "primary" : "secondary"}
+                                        size="md"
+                                        focused={focused}
+                                        aria-pressed={active}
+                                        onClick={() => selectAspect(index)}
+                                    >
+                                        {DISPLAY_METHOD_LABELS[method]}
+                                    </Button>
+                                )
+                            })}
+                        </div>
+                    </div>
+                </div>
             </section>
 
             <section class="rounded-2xl bg-panel px-6 py-5">
