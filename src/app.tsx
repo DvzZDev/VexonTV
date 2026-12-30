@@ -50,6 +50,7 @@ export function App() {
     }, [])
 
     useEffect(() => {
+        document.body.dataset.hardware = String(hardware)
         if (videoRef.current) {
             player.init(videoRef.current, {
                 onStart: handlePlayStarted,
@@ -76,7 +77,13 @@ export function App() {
 
     const route = activeRoute.value
     const playing = isPlayerOpen.value
+    const showLiveTvScrim = route === "tv" && !playing && sources.value.length > 0
     const drawerDimming = sidebarExpanded.value && !sidebarPinned.value
+    const liveTvScrimImage = [
+        "linear-gradient(90deg, rgba(4, 6, 10, 0.9) 0%, rgba(4, 6, 10, 0.82) 30%, rgba(4, 6, 10, 0.56) 44%, rgba(4, 6, 10, 0.16) 60%, transparent 76%)",
+        "linear-gradient(180deg, rgba(4, 6, 10, 0.52) 0%, transparent 22%)",
+        "linear-gradient(0deg, rgba(4, 6, 10, 0.82) 0%, rgba(4, 6, 10, 0.38) 18%, transparent 38%)",
+    ].join(", ")
 
     return (
         <div class="relative h-screen w-screen overflow-hidden bg-transparent text-text">
@@ -96,12 +103,20 @@ export function App() {
             <Backdrop />
             <div
                 id="shell"
-                hidden={playing}
+                aria-hidden={playing || undefined}
                 class={cn(
                     "relative z-10 flex h-full w-full overflow-hidden bg-transparent",
-                    playing && "hidden",
+                    playing && "invisible pointer-events-none",
                 )}
             >
+                {showLiveTvScrim && (
+                    <div
+                        id="liveTvScrim"
+                        aria-hidden="true"
+                        class="pointer-events-none fixed inset-0 z-0"
+                        style={{ backgroundImage: liveTvScrimImage }}
+                    />
+                )}
                 <Sidebar />
                 <main
                     onClick={() => {
@@ -111,7 +126,7 @@ export function App() {
                         }
                     }}
                     class={cn(
-                        "min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-transparent transition-opacity duration-[220ms] ease-[var(--ease-tv)]",
+                        "relative z-10 min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-transparent transition-opacity duration-[220ms] ease-[var(--ease-tv)]",
                         sidebarPinned.value ? "pl-[300px]" : "pl-[112px]",
                         drawerDimming ? "opacity-25" : "opacity-100",
                     )}
