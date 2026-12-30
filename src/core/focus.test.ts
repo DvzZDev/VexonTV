@@ -81,27 +81,38 @@ describe("focus engine", () => {
         expect(sidebarExpanded.value).toBe(true)
     })
 
-    it("moves sidebar selection with up/down and previews the route live", () => {
+    it("moves sidebar highlight with up/down without switching route until select", () => {
         expect(sidebarIndex.value).toBe(5)
         expect(activeRoute.value).toBe("sources")
 
         const downEvent = press("ArrowDown", 40)
         expect(downEvent.defaultPrevented).toBe(true)
         expect(sidebarIndex.value).toBe(6)
-        expect(activeRoute.value).toBe("settings")
+        expect(activeRoute.value).toBe("sources")
 
         press("ArrowDown", 40)
         expect(sidebarIndex.value).toBe(6)
+        expect(activeRoute.value).toBe("sources")
 
         press("ArrowUp", 38)
         press("ArrowUp", 38)
         expect(sidebarIndex.value).toBe(4)
-        expect(activeRoute.value).toBe("recents")
+        expect(activeRoute.value).toBe("sources")
 
+        press("Enter", 13)
+        expect(activeRoute.value).toBe("recents")
+        expect(focusZone.value).toBe("content")
+
+        focusSidebar()
         sidebarIndex.value = 0
         press("ArrowUp", 38)
         expect(sidebarIndex.value).toBe(0)
-        expect(activeRoute.value).toBe("home")
+        expect(activeRoute.value).toBe("recents")
+
+        press("ArrowRight", 39)
+        expect(activeRoute.value).toBe("recents")
+        expect(sidebarIndex.value).toBe(4)
+        expect(focusZone.value).toBe("content")
     })
 
     it("enters content with right or select", () => {

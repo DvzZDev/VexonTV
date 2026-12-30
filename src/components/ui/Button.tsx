@@ -3,14 +3,14 @@ import type { ButtonHTMLAttributes } from "preact"
 import { cn } from "../../lib/cn"
 
 const buttonVariants = cva(
-    "inline-flex items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap transition-[transform,opacity,background-color,border-color,color] duration-[160ms] ease-[var(--ease-tv)] select-none disabled:pointer-events-none disabled:opacity-40",
+    "inline-flex items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition-[transform,opacity,background-color,color] duration-[160ms] ease-[var(--ease-tv)] select-none disabled:pointer-events-none disabled:opacity-40",
     {
         variants: {
             variant: {
-                primary: "bg-accent text-on-accent hover:bg-accent/90",
-                secondary: "border border-line-2 bg-surface-2 text-text hover:bg-surface-3",
-                ghost: "bg-transparent text-text-2 hover:bg-surface-2 hover:text-text",
-                danger: "border border-danger/50 bg-surface-2 text-danger hover:bg-danger/15",
+                primary: "bg-focus-bg text-focus-text hover:opacity-92",
+                secondary: "bg-white/[0.09] text-text hover:bg-white/[0.14]",
+                ghost: "bg-transparent text-text-2 hover:bg-white/[0.07] hover:text-text",
+                danger: "bg-danger/15 text-danger hover:bg-danger/22",
             },
             size: {
                 md: "h-10 px-4 text-sm",

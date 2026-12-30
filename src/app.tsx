@@ -85,13 +85,15 @@ export function App() {
                         drawerDimming ? "opacity-25" : "opacity-100",
                     )}
                 >
-                    {route === "sources" ? (
-                        <SourcesScreen onOpenAdd={openAddModal} />
-                    ) : route === "settings" ? (
-                        <SettingsScreen />
-                    ) : (
-                        <PlaceholderScreen key={route} route={route} />
-                    )}
+                    <div key={route} class="tv-page-in h-full w-full">
+                        {route === "sources" ? (
+                            <SourcesScreen onOpenAdd={openAddModal} />
+                        ) : route === "settings" ? (
+                            <SettingsScreen />
+                        ) : (
+                            <PlaceholderScreen key={route} route={route} />
+                        )}
+                    </div>
                 </main>
             </div>
             <AddSourceModal open={addOpen} initialTab={addTab} onClose={closeAddModal} />

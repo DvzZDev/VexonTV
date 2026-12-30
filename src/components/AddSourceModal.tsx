@@ -12,7 +12,6 @@ import {
 import { addSource, testAndSaveSource } from "../core/sources"
 import { cn } from "../lib/cn"
 import type { LoadProgress, Source } from "../types/domain"
-import { Badge, type BadgeTone } from "./ui/Badge"
 import { Button } from "./ui/Button"
 
 export type AddTab = "quick" | "m3u" | "xtream" | "stalker" | "qr"
@@ -50,12 +49,6 @@ function detectionLabel(list: Omit<Source, "id">): string {
     return list.source === "text" ? "Detected: M3U Text" : "Detected: M3U URL"
 }
 
-function detectionTone(list: Omit<Source, "id">): BadgeTone {
-    if (list.kind === "xtream") return "accent"
-    if (list.kind === "stalker") return "stalker"
-    return "m3u"
-}
-
 interface FieldProps {
     label: string
     value: string
@@ -82,13 +75,13 @@ function Field({
     onFocus,
 }: FieldProps) {
     const inputClass = cn(
-        "bg-surface border border-line focus:border-accent focus:outline-none text-text placeholder:text-text-3 px-4 rounded-[var(--radius-md)] text-[17px] w-full disabled:opacity-50",
-        multiline ? "min-h-[168px] resize-none py-3" : "h-[52px]",
-        focused && "border-accent ring-2 ring-accent/30",
+        "w-full bg-white/[0.07] focus:bg-white/[0.11] focus:outline-none text-text placeholder:text-text-3 px-4 rounded-[10px] text-[17px] disabled:opacity-50 transition-[background-color,box-shadow] duration-[160ms] ease-[var(--ease-tv)]",
+        multiline ? "min-h-[172px] resize-none py-4 leading-relaxed" : "h-[54px]",
+        focused && "bg-white/[0.12] shadow-[0_0_0_1.5px_rgba(255,255,255,0.6)]",
     )
     return (
-        <label class="flex flex-col gap-2">
-            <span class="text-[13px] font-medium text-text-2">{label}</span>
+        <label class="flex flex-col gap-2.5">
+            <span class="text-[14px] font-medium text-text-2">{label}</span>
             {multiline ? (
                 <textarea
                     ref={inputRef}
@@ -154,6 +147,7 @@ export function AddSourceModal({
     onClose: () => void
 }) {
     const [tab, setTab] = useState<AddTab>(initialTab ?? "quick")
+    const [tabDir, setTabDir] = useState<"left" | "right">("right")
     const [name, setName] = useState("")
     const [quickText, setQuickText] = useState("")
     const [m3uUrl, setM3uUrl] = useState("")
@@ -170,6 +164,8 @@ export function AddSourceModal({
     const [focusInput, setFocusInput] = useState(0)
     const [footerFocus, setFooterFocus] = useState<FooterKey>("cancel")
     const inputRefs = useRef<Array<HTMLInputElement | HTMLTextAreaElement | null>>([])
+    const tabRefs = useRef<Partial<Record<AddTab, HTMLButtonElement | null>>>({})
+    const [tabBar, setTabBar] = useState<{ left: number; width: number } | null>(null)
     const handlerRef = useRef<(dir: Direction) => boolean>(() => false)
     const attemptRef = useRef(0)
 
@@ -192,6 +188,13 @@ export function AddSourceModal({
 
     useEffect(() => {
         if (!open) return
+        const el = tabRefs.current[tab]
+        if (!el) return
+        setTabBar({ left: el.offsetLeft, width: el.offsetWidth })
+    }, [open, tab])
+
+    useEffect(() => {
+        if (!open) return
         return registerZoneHandler("modal", (dir) => handlerRef.current(dir))
     }, [open])
 
@@ -207,6 +210,9 @@ export function AddSourceModal({
     }
 
     function switchTab(next: AddTab): void {
+        const fromIdx = TABS.findIndex((item) => item.id === tab)
+        const toIdx = TABS.findIndex((item) => item.id === next)
+        if (toIdx !== fromIdx) setTabDir(toIdx > fromIdx ? "right" : "left")
         setTab(next)
         setError(null)
         setCanSaveUntested(false)
@@ -413,21 +419,26 @@ export function AddSourceModal({
 
     return (
         <div
-            class="fixed inset-0 z-50 flex items-center justify-center bg-[#04060a]/75 p-6"
+            class="tv-scrim-in fixed inset-0 z-50 flex items-center justify-center bg-[#020408]/88 p-8"
             role="dialog"
             aria-modal="true"
             aria-label="Add Source"
+            onClick={(event) => {
+                if (event.target === event.currentTarget) closeModal()
+            }}
         >
-            <div class="w-full max-w-[780px] rounded-[var(--radius-xl)] border border-line-2 bg-panel p-8 shadow-panel">
+            <div class="tv-modal-in w-full max-w-[860px] rounded-2xl bg-modal px-10 py-9 shadow-[0_32px_90px_rgba(0,0,0,0.82)]">
                 <div>
-                    <h2 class="text-2xl font-semibold tracking-[-0.01em] text-text">Add Source</h2>
-                    <p class="mt-1.5 text-sm text-text-2">
-                        Paste anything and we will detect the protocol, or choose a connection mode.
+                    <h2 class="font-display text-[32px] font-semibold tracking-[-0.025em] text-text leading-tight">
+                        Add Source
+                    </h2>
+                    <p class="mt-2 text-[16px] text-text-2">
+                        Paste a playlist or credentials to auto-detect, or pick a connection mode.
                     </p>
                 </div>
 
                 <div
-                    class="mt-6 grid grid-cols-5 gap-1.5 rounded-[var(--radius-lg)] border border-line bg-surface p-1.5"
+                    class="relative mt-7 flex flex-wrap items-center gap-7 border-b border-white/[0.08]"
                     role="tablist"
                     aria-label="Source type"
                 >
@@ -437,6 +448,9 @@ export function AddSourceModal({
                         return (
                             <button
                                 key={id}
+                                ref={(el) => {
+                                    tabRefs.current[id] = el
+                                }}
                                 type="button"
                                 role="tab"
                                 aria-selected={active}
@@ -444,21 +458,35 @@ export function AddSourceModal({
                                 disabled={loading}
                                 onClick={() => switchTab(id)}
                                 class={cn(
-                                    "flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] px-2 text-[13px] font-medium transition-colors select-none disabled:opacity-50",
-                                    active
-                                        ? "bg-surface-3 text-text"
-                                        : "text-text-2 hover:bg-surface-2 hover:text-text",
-                                    focused && "tv-pill-focused",
+                                    "-mb-px flex cursor-pointer items-center gap-2 pb-3.5 text-[15px] font-medium transition-[transform,color] duration-[200ms] ease-[var(--ease-tv)] select-none disabled:opacity-50",
+                                    active ? "text-white" : "text-text-3 hover:text-text-2",
+                                    focused && "scale-[1.03] text-white",
                                 )}
                             >
-                                <Icon size={16} />
+                                <Icon size={17} />
                                 <span>{label}</span>
                             </button>
                         )
                     })}
+                    {tabBar && tabBar.width > 0 && (
+                        <span
+                            aria-hidden="true"
+                            class="pointer-events-none absolute -bottom-px left-0 h-[2px] w-full origin-left bg-white transition-[transform,opacity] duration-[240ms] ease-[var(--ease-tv)] will-change-transform"
+                            style={{
+                                transform: `translate3d(${tabBar.left}px, 0, 0) scaleX(${tabBar.width / 100})`,
+                                width: "100px",
+                            }}
+                        />
+                    )}
                 </div>
 
-                <div class="mt-6 min-h-[292px]">
+                <div
+                    key={tab}
+                    class={cn(
+                        "mt-7 h-[348px] flex flex-col justify-center overflow-y-auto overflow-x-hidden",
+                        tabDir === "right" ? "tv-panel-right" : "tv-panel-left",
+                    )}
+                >
                     {tab === "quick" && (
                         <div class="flex flex-col gap-4">
                             <Field
@@ -493,9 +521,9 @@ export function AddSourceModal({
                                         {quickResult.error}
                                     </span>
                                 ) : (
-                                    <Badge tone={detectionTone(quickResult.list)}>
+                                    <span class="text-[13px] text-text-2">
                                         {detectionLabel(quickResult.list)}
-                                    </Badge>
+                                    </span>
                                 )}
                             </div>
                         </div>
@@ -619,37 +647,36 @@ export function AddSourceModal({
                     )}
 
                     {tab === "qr" && (
-                        <div class="flex flex-col items-center gap-6 py-1 text-center">
-                            <div class="relative flex h-48 w-48 items-center justify-center rounded-[var(--radius-xl)] border border-line-2 bg-surface p-5">
-                                <span class="absolute top-3 left-3 h-6 w-6 rounded-tl-md border-t-2 border-l-2 border-line-3" />
-                                <span class="absolute top-3 right-3 h-6 w-6 rounded-tr-md border-t-2 border-r-2 border-line-3" />
-                                <span class="absolute bottom-3 left-3 h-6 w-6 rounded-bl-md border-b-2 border-l-2 border-line-3" />
-                                <span class="absolute right-3 bottom-3 h-6 w-6 rounded-br-md border-r-2 border-b-2 border-line-3" />
-                                <QrCode size={124} strokeWidth={1.4} class="text-text-3" />
+                        <div class="flex flex-col sm:flex-row items-center gap-10 py-3">
+                            <div class="flex h-[212px] w-[212px] shrink-0 items-center justify-center rounded-xl bg-[#f4f7fb] p-5">
+                                <QrCode size={156} strokeWidth={1.6} class="text-[#0b0e14]" />
                             </div>
-                            <div>
-                                <div class="flex items-center justify-center gap-2">
-                                    <h3 class="text-xl font-semibold text-text">Phone Pairing</h3>
-                                    <Badge tone="warn">Coming Soon</Badge>
+                            <div class="flex flex-col items-start text-left">
+                                <div class="flex items-baseline gap-3">
+                                    <h3 class="font-display text-[26px] font-semibold tracking-[-0.02em] text-text">
+                                        Phone Pairing
+                                    </h3>
+                                    <span class="text-[13px] font-medium text-text-3">v2.1</span>
                                 </div>
-                                <p class="mt-1 text-sm text-text-2">
-                                    Pair your phone to push playlists or credentials to the TV.
+                                <p class="mt-2 max-w-[420px] text-[16px] leading-relaxed text-text-2">
+                                    Send playlists from your phone without typing on the TV.
                                 </p>
+                                <ol class="mt-6 space-y-2.5 text-[15px] text-text-2">
+                                    <li class="flex gap-3">
+                                        <span class="w-3 shrink-0 tabular-nums text-text-3">1</span>
+                                        <span>Scan with your camera</span>
+                                    </li>
+                                    <li class="flex gap-3">
+                                        <span class="w-3 shrink-0 tabular-nums text-text-3">2</span>
+                                        <span>Paste playlist or credentials</span>
+                                    </li>
+                                    <li class="flex gap-3">
+                                        <span class="w-3 shrink-0 tabular-nums text-text-3">3</span>
+                                        <span>Sent encrypted to your TV</span>
+                                    </li>
+                                </ol>
+                                <p class="mt-5 text-[13px] text-text-3">Coming soon</p>
                             </div>
-                            <ol class="w-full max-w-[460px] space-y-2 text-left text-[15px] text-text-2">
-                                <li class="rounded-[var(--radius-md)] border border-line bg-surface px-4 py-2.5">
-                                    1. Scan on phone
-                                </li>
-                                <li class="rounded-[var(--radius-md)] border border-line bg-surface px-4 py-2.5">
-                                    2. Paste playlist or credentials
-                                </li>
-                                <li class="rounded-[var(--radius-md)] border border-line bg-surface px-4 py-2.5">
-                                    3. Encrypted E2EE push to TV
-                                </li>
-                            </ol>
-                            <Badge tone="neutral">
-                                Self-hosted or Vexon Relay · Coming in v2.1
-                            </Badge>
                         </div>
                     )}
 
@@ -683,7 +710,7 @@ export function AddSourceModal({
                     )}
                 </div>
 
-                <div class="mt-7 flex flex-wrap items-center justify-end gap-3 border-t border-line pt-5">
+                <div class="mt-7 flex flex-wrap items-center justify-end gap-3 border-t border-white/[0.06] pt-5">
                     <Button
                         variant="ghost"
                         size="lg"

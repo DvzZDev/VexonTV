@@ -1,6 +1,5 @@
 import { Image } from "lucide-preact"
 import { useEffect, useState } from "preact/hooks"
-import { Badge } from "../components/ui/Badge"
 import { Button } from "../components/ui/Button"
 import {
     focusZone,
@@ -128,16 +127,16 @@ export function SettingsScreen() {
                                 aria-pressed={active}
                                 onClick={() => selectTheme(theme, index)}
                                 class={cn(
-                                    "flex flex-col gap-3 rounded-[var(--radius-lg)] border border-line bg-panel p-4 text-left transition-colors",
-                                    active && "border-line-3",
+                                    "flex flex-col gap-3 rounded-2xl bg-panel p-4 text-left transition-colors",
+                                    active && "bg-white/[0.1]",
                                     focused && "tv-card-focused",
                                 )}
                             >
                                 <div
-                                    class="relative h-24 overflow-hidden rounded-[var(--radius-md)] border border-line"
+                                    class="relative h-24 overflow-hidden rounded-xl"
                                     style={{ background: theme.bgPreview }}
                                 >
-                                    <div class="absolute inset-y-0 left-0 w-1/4 border-r border-white/10 bg-black/25" />
+                                    <div class="absolute inset-y-0 left-0 w-1/4 bg-black/25" />
                                     <div
                                         class="absolute top-1/2 left-3 h-2 w-10 -translate-y-1/2 rounded-full"
                                         style={{ background: theme.swatch }}
@@ -148,7 +147,12 @@ export function SettingsScreen() {
                                     <span class="text-base font-medium text-text">
                                         {theme.label}
                                     </span>
-                                    {active && <Badge tone="accent">Active</Badge>}
+                                    {active && (
+                                        <span
+                                            class="size-1.5 rounded-full bg-text"
+                                            aria-hidden="true"
+                                        />
+                                    )}
                                 </div>
                                 <p class="text-sm text-text-2">{theme.description}</p>
                             </button>
@@ -159,12 +163,12 @@ export function SettingsScreen() {
 
             <section
                 class={cn(
-                    "flex items-center justify-between gap-6 rounded-[var(--radius-lg)] border border-line bg-panel px-6 py-5",
+                    "flex items-center justify-between gap-6 rounded-2xl bg-panel px-6 py-5",
                     backdropFocused && "tv-card-focused",
                 )}
             >
                 <div class="flex items-start gap-4">
-                    <div class="rounded-[var(--radius-md)] bg-surface-2 p-2.5 text-text-2">
+                    <div class="rounded-xl bg-white/[0.05] p-2.5 text-text-2">
                         <Image size={20} />
                     </div>
                     <div>
@@ -188,24 +192,24 @@ export function SettingsScreen() {
                 </Button>
             </section>
 
-            <section class="rounded-[var(--radius-lg)] border border-line bg-panel px-6 py-5">
+            <section class="rounded-2xl bg-panel px-6 py-5">
                 <h2 class="font-display text-sm font-medium tracking-[0.12em] text-text-3 uppercase">
                     System
                 </h2>
                 <dl class="mt-4 grid grid-cols-3 gap-6">
-                    <div>
+                    <div class="rounded-xl bg-white/[0.05] px-4 py-3">
                         <dt class="text-xs tracking-[0.08em] text-text-3 uppercase">Engine</dt>
                         <dd class="mt-1 text-base text-text">
                             {player.hardware() ? "AVPlay hardware" : "<video> fallback"}
                         </dd>
                     </div>
-                    <div>
+                    <div class="rounded-xl bg-white/[0.05] px-4 py-3">
                         <dt class="text-xs tracking-[0.08em] text-text-3 uppercase">
                             Connected Sources
                         </dt>
                         <dd class="mt-1 text-base text-text">{sourceCount.value}</dd>
                     </div>
-                    <div>
+                    <div class="rounded-xl bg-white/[0.05] px-4 py-3">
                         <dt class="text-xs tracking-[0.08em] text-text-3 uppercase">App Version</dt>
                         <dd class="mt-1 text-base text-text">VexonTV v2.0.0-alpha.0</dd>
                     </div>

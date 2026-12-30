@@ -4,7 +4,8 @@ body,
 body[data-theme="midnight"] {
     --t-bg: #07090d;
     --t-rail-bg: rgba(6, 9, 14, 0.88);
-    --t-panel-bg: rgba(10, 14, 21, 0.56);
+    --t-panel-bg: rgba(11, 15, 22, 0.72);
+    --t-modal-bg: #0e121a;
     --t-surface: rgba(255, 255, 255, 0.04);
     --t-surface-2: rgba(255, 255, 255, 0.08);
     --t-surface-3: rgba(255, 255, 255, 0.13);
@@ -44,7 +45,8 @@ body[data-theme="midnight"] {
 body[data-theme="obsidian"] {
     --t-bg: #050506;
     --t-rail-bg: rgba(8, 8, 10, 0.9);
-    --t-panel-bg: rgba(10, 10, 12, 0.68);
+    --t-panel-bg: rgba(10, 10, 13, 0.78);
+    --t-modal-bg: #0c0c0f;
     --t-surface: rgba(255, 255, 255, 0.035);
     --t-surface-2: rgba(255, 255, 255, 0.075);
     --t-surface-3: rgba(255, 255, 255, 0.125);
@@ -84,7 +86,8 @@ body[data-theme="obsidian"] {
 body[data-theme="aurora"] {
     --t-bg: #050b0e;
     --t-rail-bg: rgba(6, 14, 18, 0.86);
-    --t-panel-bg: rgba(7, 18, 22, 0.56);
+    --t-panel-bg: rgba(8, 19, 24, 0.72);
+    --t-modal-bg: #0a161b;
     --t-surface: rgba(210, 255, 245, 0.04);
     --t-surface-2: rgba(210, 255, 245, 0.08);
     --t-surface-3: rgba(210, 255, 245, 0.13);
@@ -124,7 +127,8 @@ body[data-theme="aurora"] {
 body[data-theme="amber"] {
     --t-bg: #090806;
     --t-rail-bg: rgba(14, 11, 8, 0.88);
-    --t-panel-bg: rgba(16, 12, 9, 0.58);
+    --t-panel-bg: rgba(17, 13, 9, 0.74);
+    --t-modal-bg: #130f0b;
     --t-surface: rgba(255, 236, 200, 0.04);
     --t-surface-2: rgba(255, 236, 200, 0.08);
     --t-surface-3: rgba(255, 236, 200, 0.13);

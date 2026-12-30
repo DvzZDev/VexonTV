@@ -138,10 +138,11 @@ export function handleRemoteKey(event: KeyboardEvent): void {
         if (dir === "up" || dir === "down") {
             const last = NAV_ITEMS.length - 1
             const step = dir === "up" ? -1 : 1
-            const next = Math.min(last, Math.max(0, sidebarIndex.value + step))
-            sidebarIndex.value = next
-            navigate(NAV_ITEMS[next].id)
-        } else if (dir === "right" || dir === "select") {
+            sidebarIndex.value = Math.min(last, Math.max(0, sidebarIndex.value + step))
+        } else if (dir === "select") {
+            focusContent(NAV_ITEMS[sidebarIndex.value].id)
+        } else if (dir === "right") {
+            syncSidebarToRoute(activeRoute.value)
             focusContent()
         }
         // On "back" stay on the sidebar (never exit the app accidentally).

@@ -50,26 +50,29 @@ afterEach(() => {
 })
 
 describe("SourcesScreen", () => {
-    it("renders the empty state and opens the add flow from both CTAs", () => {
+    it("renders the QR-first empty state without duplicate header actions", () => {
         const onOpenAdd = vi.fn()
-        const { getByText, getByRole, queryByText } = render(
+        const { getByText, getByRole, queryByText, queryByRole } = render(
             <SourcesScreen onOpenAdd={onOpenAdd} />,
         )
 
-        expect(getByText("No TV sources connected yet")).toBeTruthy()
-        expect(getByText("M3U / M3U8")).toBeTruthy()
-        expect(getByText("Xtream Codes")).toBeTruthy()
-        expect(getByText("Stalker MAC")).toBeTruthy()
+        expect(getByText("Connect your TV")).toBeTruthy()
         expect(
-            getByText("Connect an M3U playlist, Xtream Codes portal, or Stalker MAC"),
+            getByText("Scan a QR code from your phone, or paste a playlist manually."),
         ).toBeTruthy()
+        expect(getByText("Scan from your phone")).toBeTruthy()
+        expect(getByText("Coming in v2.1")).toBeTruthy()
+        expect(getByText("M3U · Xtream · Stalker")).toBeTruthy()
         expect(queryByText(/saved ·/)).toBeNull()
+        expect(queryByRole("heading", { name: "Sources" })).toBeNull()
+        expect(queryByRole("button", { name: /^Phone \(QR\)$/i })).toBeNull()
+        expect(queryByRole("button", { name: /^Add manually$/i })).toBeNull()
 
-        fireEvent.click(getByRole("button", { name: /Add Your First Source/i }))
-        expect(onOpenAdd).toHaveBeenCalledWith("quick")
-
-        fireEvent.click(getByRole("button", { name: /Add via Phone \(QR\)/i }))
+        fireEvent.click(getByRole("button", { name: /Add from Phone \(QR\)/i }))
         expect(onOpenAdd).toHaveBeenLastCalledWith("qr")
+
+        fireEvent.click(getByRole("button", { name: /Enter manually/i }))
+        expect(onOpenAdd).toHaveBeenLastCalledWith("quick")
     })
 
     it("renders five sources without a three-source cap", () => {
@@ -215,11 +218,12 @@ describe("AddSourceModal", () => {
             <AddSourceModal open initialTab="qr" onClose={vi.fn()} />,
         )
 
-        expect(getByText("Coming Soon")).toBeTruthy()
-        expect(getByText("1. Scan on phone")).toBeTruthy()
-        expect(getByText("2. Paste playlist or credentials")).toBeTruthy()
-        expect(getByText("3. Encrypted E2EE push to TV")).toBeTruthy()
-        expect(getByText("Self-hosted or Vexon Relay · Coming in v2.1")).toBeTruthy()
+        expect(getByText("Coming soon")).toBeTruthy()
+        expect(getByText("v2.1")).toBeTruthy()
+        expect(getByText("Send playlists from your phone without typing on the TV.")).toBeTruthy()
+        expect(getByText("Scan with your camera")).toBeTruthy()
+        expect(getByText("Paste playlist or credentials")).toBeTruthy()
+        expect(getByText("Sent encrypted to your TV")).toBeTruthy()
         expect(container.querySelector("svg")).not.toBeNull()
         expect(queryByRole("button", { name: /Test & Save/i })).toBeNull()
     })
