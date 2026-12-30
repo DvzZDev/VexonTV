@@ -76,7 +76,7 @@ function Field({
 }: FieldProps) {
     const inputClass = cn(
         "w-full bg-white/[0.07] focus:bg-white/[0.11] focus:outline-none text-text placeholder:text-text-3 px-4 rounded-[10px] text-[17px] disabled:opacity-50 transition-[background-color,box-shadow] duration-[160ms] ease-[var(--ease-tv)]",
-        multiline ? "min-h-[172px] resize-none py-4 leading-relaxed" : "h-[54px]",
+        multiline ? "min-h-[136px] resize-none py-3.5 leading-relaxed" : "h-[54px]",
         focused && "bg-white/[0.12] shadow-[0_0_0_1.5px_rgba(255,255,255,0.6)]",
     )
     return (
@@ -483,7 +483,7 @@ export function AddSourceModal({
                 <div
                     key={tab}
                     class={cn(
-                        "mt-7 h-[348px] flex flex-col justify-center overflow-y-auto overflow-x-hidden",
+                        "mt-7 min-h-[296px] py-1 px-1.5 -mx-1.5",
                         tabDir === "right" ? "tv-panel-right" : "tv-panel-left",
                     )}
                 >
@@ -679,36 +679,36 @@ export function AddSourceModal({
                             </div>
                         </div>
                     )}
-
-                    {error && (
-                        <div
-                            role="alert"
-                            class="mt-4 flex items-start gap-3 rounded-[var(--radius-md)] border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger"
-                        >
-                            <AlertCircle size={18} class="mt-0.5 shrink-0" />
-                            <span class="break-words">{error}</span>
-                        </div>
-                    )}
-
-                    {loading && (
-                        <div class="mt-4 flex flex-col gap-2">
-                            <div class="flex items-center justify-between gap-3 text-sm text-text-2">
-                                <span class="flex items-center gap-2">
-                                    <Loader2 size={16} class="animate-spin" />
-                                    {progress?.label ?? "Testing source…"}
-                                </span>
-                                {typeof progress?.count === "number" && (
-                                    <span class="tabular-nums text-text-3">
-                                        {progress.count.toLocaleString()} channels
-                                    </span>
-                                )}
-                            </div>
-                            <div class="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-                                <div class="h-full w-1/2 animate-pulse rounded-full bg-accent" />
-                            </div>
-                        </div>
-                    )}
                 </div>
+
+                {error && (
+                    <div
+                        role="alert"
+                        class="mt-4 flex items-start gap-3 rounded-[10px] bg-danger/12 px-4 py-3 text-[14px] text-danger"
+                    >
+                        <AlertCircle size={18} class="mt-0.5 shrink-0" />
+                        <span class="break-words">{error}</span>
+                    </div>
+                )}
+
+                {loading && (
+                    <div class="mt-4 flex flex-col gap-2">
+                        <div class="flex items-center justify-between gap-3 text-[14px] text-text-2">
+                            <span class="flex items-center gap-2">
+                                <Loader2 size={16} class="animate-spin" />
+                                {progress?.label ?? "Testing source…"}
+                            </span>
+                            {typeof progress?.count === "number" && (
+                                <span class="tabular-nums text-text-3">
+                                    {progress.count.toLocaleString()} channels
+                                </span>
+                            )}
+                        </div>
+                        <div class="h-1 w-full overflow-hidden rounded-full bg-white/10">
+                            <div class="h-full w-1/2 animate-pulse rounded-full bg-white" />
+                        </div>
+                    </div>
+                )}
 
                 <div class="mt-7 flex flex-wrap items-center justify-end gap-3 border-t border-white/[0.06] pt-5">
                     <Button
