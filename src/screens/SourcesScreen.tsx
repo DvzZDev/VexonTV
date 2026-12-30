@@ -1,4 +1,4 @@
-import { AlertCircle, Check, Plus, QrCode, RefreshCw, Trash2, Wifi } from "lucide-preact"
+import { AlertCircle, Plus, QrCode, RefreshCw } from "lucide-preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { AddTab } from "../components/AddSourceModal"
 import { Button } from "../components/ui/Button"
@@ -417,7 +417,7 @@ export function SourcesScreen({ onOpenAdd }: { onOpenAdd: (tab?: AddTab) => void
 
     return (
         <div class="h-full w-full overflow-y-auto px-12">
-            <div class="mx-auto w-full max-w-[1380px]">
+            <div class="mx-auto w-full max-w-[1600px]">
                 <div class="pt-12 pb-8 flex items-end justify-between gap-6">
                     <div>
                         <h1 class="font-display text-4xl font-semibold tracking-[-0.02em] text-text">
@@ -451,7 +451,7 @@ export function SourcesScreen({ onOpenAdd }: { onOpenAdd: (tab?: AddTab) => void
                     </div>
                 </div>
 
-                <div class="flex flex-col gap-3.5 pb-16">
+                <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 pb-16">
                     {sources.value.map((source, rowIndex) => {
                         const status = sourceStatus.value[source.id] ?? {
                             status: "idle" as const,
@@ -472,75 +472,69 @@ export function SourcesScreen({ onOpenAdd }: { onOpenAdd: (tab?: AddTab) => void
                                 }}
                                 data-source-id={source.id}
                                 class={cn(
-                                    "flex min-h-[96px] items-center gap-6 rounded-2xl bg-panel px-7 py-5 transition-[transform,opacity,background-color,color] duration-[170ms] ease-[var(--ease-tv)]",
-                                    rowFocused && "tv-card-focused",
+                                    "flex flex-col gap-6 rounded-2xl p-7 shadow-[0_16px_40px_rgba(0,0,0,0.38)] transition-[transform,background-color] duration-[180ms] ease-[var(--ease-tv)]",
+                                    rowFocused
+                                        ? "bg-[#070a10]/82 scale-[1.01]"
+                                        : "bg-[#070a10]/58 hover:bg-[#070a10]/72",
                                 )}
                             >
-                                <div class="flex min-w-0 flex-1 items-center gap-4">
-                                    <span class="shrink-0 text-[12px] font-semibold tracking-wider uppercase text-text-3">
-                                        {KIND_LABEL[source.kind] ?? source.kind}
-                                    </span>
-                                    <div class="min-w-0">
-                                        <div class="truncate text-lg font-semibold text-text">
+                                <div class="flex items-start justify-between gap-4">
+                                    <div class="min-w-0 flex-1">
+                                        <div class="truncate font-display text-[24px] font-semibold tracking-[-0.02em] text-white leading-tight">
                                             {source.name || hostOf(source.url ?? source.origin)}
                                         </div>
-                                        <div class="mt-1 truncate font-mono text-[13px] text-text-3">
-                                            {sourceEndpoint(source)}
+                                        <div class="mt-2 truncate text-[15px] text-white/60">
+                                            <span class="font-medium uppercase tracking-[0.08em] text-[13px] text-white/80">
+                                                {KIND_LABEL[source.kind] ?? source.kind}
+                                            </span>
+                                            <span class="mx-2 text-white/25">·</span>
+                                            <span>{sourceEndpoint(source)}</span>
                                         </div>
                                     </div>
+                                    {isActive && (
+                                        <span class="inline-flex shrink-0 items-center gap-2 pt-1.5 text-[13px] font-medium text-white/85">
+                                            <span class="h-2 w-2 rounded-full bg-ok" />
+                                            Active
+                                        </span>
+                                    )}
                                 </div>
 
-                                <div class="flex w-[300px] shrink-0 flex-col justify-center gap-1.5">
+                                <div class="min-h-[24px] flex flex-col justify-center">
                                     {status.status === "loading" ? (
-                                        <>
-                                            <div class="flex items-center justify-between gap-3 text-[13px] text-text-2">
+                                        <div class="flex flex-col gap-2">
+                                            <div class="flex items-center justify-between gap-3 text-[14px] text-white/75">
                                                 <span class="truncate">
                                                     {status.progress?.label ?? "Loading"}
                                                 </span>
                                                 {typeof status.progress?.count === "number" && (
-                                                    <span class="tabular-nums text-text-3">
+                                                    <span class="tabular-nums text-white/55">
                                                         {status.progress.count.toLocaleString()} ch
                                                     </span>
                                                 )}
                                             </div>
-                                            <div class="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-                                                <div class="h-full w-1/2 animate-pulse rounded-full bg-accent" />
+                                            <div class="h-1 w-full overflow-hidden rounded-full bg-white/10">
+                                                <div class="h-full w-1/2 animate-pulse rounded-full bg-white" />
                                             </div>
-                                        </>
-                                    ) : status.status === "ready" ? (
-                                        <div class="flex items-center gap-2 text-[15px] text-text">
-                                            <span class="h-2.5 w-2.5 shrink-0 rounded-full bg-ok" />
-                                            <span class="tabular-nums">
-                                                {(status.count ?? 0).toLocaleString()} channels
-                                            </span>
-                                            {isActive && (
-                                                <span class="inline-flex items-center gap-1.5 text-[13px] text-text-2">
-                                                    <span class="h-2 w-2 rounded-full bg-ok" />
-                                                    Active
-                                                </span>
-                                            )}
                                         </div>
+                                    ) : status.status === "ready" ? (
+                                        <span class="text-[15px] text-white/70 tabular-nums">
+                                            {(status.count ?? 0).toLocaleString()} channels
+                                        </span>
                                     ) : status.status === "error" ? (
-                                        <div class="flex items-start gap-2 text-[13px] text-danger">
+                                        <div class="flex items-start gap-2 text-[14px] text-danger">
                                             <AlertCircle size={16} class="mt-0.5 shrink-0" />
                                             <span class="line-clamp-2 break-words">
                                                 {status.error || "Failed to load"}
                                             </span>
                                         </div>
                                     ) : (
-                                        <div class="flex items-center gap-2 text-[14px] text-text-3">
-                                            <span>Ready to load</span>
-                                            {isActive && (
-                                                <span class="inline-flex items-center gap-1.5 text-[13px] text-text-2">
-                                                    <span class="h-2 w-2 rounded-full bg-ok" />
-                                                    Active
-                                                </span>
-                                            )}
-                                        </div>
+                                        <span class="text-[15px] text-white/45">
+                                            Not loaded yet
+                                        </span>
                                     )}
                                 </div>
 
-                                <div class="flex shrink-0 items-center gap-2">
+                                <div class="mt-auto flex items-center gap-2.5 border-t border-white/[0.08] pt-5">
                                     {confirming ? (
                                         <>
                                             <Button
@@ -561,15 +555,10 @@ export function SourcesScreen({ onOpenAdd }: { onOpenAdd: (tab?: AddTab) => void
                                     ) : (
                                         <>
                                             <Button
-                                                variant="secondary"
+                                                variant={isActive ? "ghost" : "secondary"}
                                                 focused={actionFocused(0)}
                                                 onClick={() => handleUse(source, rowIndex)}
                                             >
-                                                {isActive ? (
-                                                    <Check size={16} />
-                                                ) : (
-                                                    <Wifi size={16} />
-                                                )}
                                                 {isActive ? "Active" : "Use"}
                                             </Button>
                                             <Button
@@ -578,18 +567,17 @@ export function SourcesScreen({ onOpenAdd }: { onOpenAdd: (tab?: AddTab) => void
                                                 disabled={loading}
                                                 onClick={() => handleRefresh(source, rowIndex)}
                                             >
-                                                <RefreshCw
-                                                    size={16}
-                                                    class={loading ? "animate-spin" : ""}
-                                                />
+                                                {loading && (
+                                                    <RefreshCw size={15} class="animate-spin" />
+                                                )}
                                                 Refresh
                                             </Button>
                                             <Button
                                                 variant="ghost"
+                                                class="ml-auto"
                                                 focused={actionFocused(2)}
                                                 onClick={() => requestDelete(rowIndex)}
                                             >
-                                                <Trash2 size={16} />
                                                 Remove
                                             </Button>
                                         </>
