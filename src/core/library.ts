@@ -7,6 +7,7 @@ export const FAVORITES_KEY = "vexon.favorites"
 export const RECENTS_KEY = "vexon.recents"
 export const LAST_PLAYED_KEY = "vexon.lastPlayed"
 export const DISPLAY_METHOD_KEY = "vexon.displayMethod"
+export const AUTOPLAY_LAST_KEY = "vexon.autoplayLast"
 
 const MAX_RECENTS = 50
 
@@ -49,6 +50,7 @@ export const favorites = signal<ChannelEntry[]>([])
 export const recents = signal<ChannelEntry[]>([])
 export const lastPlayed = signal<LastPlayed | null>(null)
 export const displayMethod = signal<DisplayMethod>("PLAYER_DISPLAY_MODE_LETTER_BOX")
+export const autoplayLast = signal<boolean>(false)
 
 export function channelKey(channel: Pick<Channel, "url" | "cmd" | "streamId" | "name">): string {
     return channel.url || channel.cmd || channel.streamId || channel.name
@@ -117,6 +119,7 @@ export function initLibrary(): void {
     }
 
     lastPlayed.value = readStorage<LastPlayed | null>(LAST_PLAYED_KEY, null)
+    autoplayLast.value = Boolean(readStorage<boolean>(AUTOPLAY_LAST_KEY, false))
     const method = validDisplayMethod(readStorage<unknown>(DISPLAY_METHOD_KEY, null))
     displayMethod.value = method
     applyDisplayMethod(method)
@@ -174,10 +177,22 @@ export function syncDisplayMethod(): void {
     applyDisplayMethod(displayMethod.value)
 }
 
+export function setAutoplayLast(enabled: boolean): void {
+    autoplayLast.value = Boolean(enabled)
+    writeStorage(AUTOPLAY_LAST_KEY, autoplayLast.value)
+}
+
+export function toggleAutoplayLast(): boolean {
+    const next = !autoplayLast.value
+    setAutoplayLast(next)
+    return next
+}
+
 export function resetLibraryState(): void {
     favorites.value = []
     recents.value = []
     lastPlayed.value = null
     displayMethod.value = "PLAYER_DISPLAY_MODE_LETTER_BOX"
+    autoplayLast.value = false
     delete document.body.dataset.display
 }

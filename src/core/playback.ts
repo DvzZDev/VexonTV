@@ -16,6 +16,7 @@ export interface PlayableItem {
 export const previewItem = signal<PlayableItem | null>(null)
 export const previewPrograms = signal<Program[]>([])
 export const playingItem = signal<PlayableItem | null>(null)
+export const previousItem = signal<PlayableItem | null>(null)
 export const playStatus = signal<PlayStatus>("idle")
 export const playError = signal<string | null>(null)
 export const zapQueue = signal<PlayableItem[]>([])
@@ -26,9 +27,13 @@ export const activeEngineLabel = signal<string | null>(null)
 
 export const isPlayerOpen = computed<boolean>(() => playingItem.value !== null)
 
+const EPG_REFRESH_MS = 30000
+
 let previewEpgSeq = 0
 let playSeq = 0
 let stopDevRef: (() => void) | null = null
+let epgTimer: ReturnType<typeof setInterval> | null = null
+let reconnectUsed = false
 
 export function stopDevPlayback(): void {
     stopDevRef?.()
@@ -39,6 +44,15 @@ function sameItem(a: PlayableItem | null, b: PlayableItem | null): boolean {
     if (!a || !b) return false
     return a.sourceId === b.sourceId && channelKey(a.channel) === channelKey(b.channel)
 }
+
+export const zapPosition = computed<{ current: number; total: number } | null>(() => {
+    const current = playingItem.value
+    const queue = zapQueue.value
+    if (!current || queue.length <= 1) return null
+    const idx = queue.findIndex((item) => sameItem(item, current))
+    if (idx < 0) return null
+    return { current: idx + 1, total: queue.length }
+})
 
 export function isSameChannel(
     item: PlayableItem | null,
@@ -78,7 +92,31 @@ function buildFallbackQueue(sourceId: string, channel: Channel): PlayableItem[] 
     return [{ sourceId, channel }]
 }
 
+function clearEpgTimer(): void {
+    if (epgTimer !== null) {
+        clearInterval(epgTimer)
+        epgTimer = null
+    }
+}
+
+function fetchPlayingEpg(url: string, seq: number): void {
+    void api
+        .loadNowPlaying(url)
+        .then((list) => {
+            if (seq !== playSeq) return
+            const items = list ?? []
+            nowProgram.value = items[0] ?? null
+            nextProgram.value = items[1] ?? null
+        })
+        .catch(() => {
+            if (seq !== playSeq) return
+            nowProgram.value = null
+            nextProgram.value = null
+        })
+}
+
 function startStream(item: PlayableItem, seq: number): void {
+    clearEpgTimer()
     stopDevPlayback()
     const source = sources.value.find((s) => s.id === item.sourceId)
     const resolve =
@@ -127,19 +165,8 @@ function startStream(item: PlayableItem, seq: number): void {
                 activeEngineLabel.value = null
                 player.play(url)
             }
-            void api
-                .loadNowPlaying(url)
-                .then((list) => {
-                    if (seq !== playSeq) return
-                    const items = list ?? []
-                    nowProgram.value = items[0] ?? null
-                    nextProgram.value = items[1] ?? null
-                })
-                .catch(() => {
-                    if (seq !== playSeq) return
-                    nowProgram.value = null
-                    nextProgram.value = null
-                })
+            fetchPlayingEpg(url, seq)
+            epgTimer = setInterval(() => fetchPlayingEpg(url, seq), EPG_REFRESH_MS)
         })
         .catch((error: unknown) => {
             if (seq !== playSeq) return
@@ -149,7 +176,8 @@ function startStream(item: PlayableItem, seq: number): void {
 }
 
 export function playChannel(sourceId: string, channel: Channel, queue?: PlayableItem[]): void {
-    const wasOpen = playingItem.value !== null
+    const prev = playingItem.value
+    const wasOpen = prev !== null
     const item: PlayableItem = { sourceId, channel }
     const nextQueue =
         queue && queue.length > 0
@@ -158,6 +186,8 @@ export function playChannel(sourceId: string, channel: Channel, queue?: Playable
               ? zapQueue.value
               : buildFallbackQueue(sourceId, channel)
 
+    if (prev && !sameItem(prev, item)) previousItem.value = prev
+    reconnectUsed = false
     zapQueue.value = nextQueue
     playingItem.value = item
     previewItem.value = item
@@ -190,20 +220,31 @@ export function zap(step: 1 | -1): boolean {
 export function retryPlay(): void {
     const current = playingItem.value
     if (!current) return
+    reconnectUsed = false
     playStatus.value = "opening"
     playError.value = null
     const seq = ++playSeq
     startStream(current, seq)
 }
 
+export function recallPrevious(): boolean {
+    const previous = previousItem.value
+    if (!previous) return false
+    const queue = zapQueue.value
+    playChannel(previous.sourceId, previous.channel, queue.length > 0 ? queue : undefined)
+    return true
+}
+
 export function exitPlayer(): void {
     playSeq++
+    clearEpgTimer()
     zapOpen.value = false
     playingItem.value = null
     playStatus.value = "idle"
     playError.value = null
     nowProgram.value = null
     nextProgram.value = null
+    reconnectUsed = false
     stopDevPlayback()
     player.stop()
     document.body.classList.remove("playing")
@@ -211,9 +252,23 @@ export function exitPlayer(): void {
 }
 
 export function handlePlayStarted(): void {
-    if (!playingItem.value) return
+    if (!playingItem.value || playStatus.value === "error" || playStatus.value === "idle") return
     playStatus.value = "playing"
     playError.value = null
+}
+
+export function handlePlayEnded(): void {
+    const current = playingItem.value
+    if (!current || playStatus.value === "error") return
+    if (!reconnectUsed) {
+        reconnectUsed = true
+        playStatus.value = "opening"
+        playError.value = null
+        const seq = ++playSeq
+        startStream(current, seq)
+        return
+    }
+    handlePlayError("Stream ended")
 }
 
 export function handlePlayError(message: string): void {
@@ -240,9 +295,12 @@ export function programProgress(program?: Program | null): number | null {
 export function resetPlaybackState(): void {
     playSeq++
     previewEpgSeq++
+    clearEpgTimer()
+    reconnectUsed = false
     previewItem.value = null
     previewPrograms.value = []
     playingItem.value = null
+    previousItem.value = null
     playStatus.value = "idle"
     playError.value = null
     zapQueue.value = []

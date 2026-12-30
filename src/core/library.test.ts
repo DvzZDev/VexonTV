@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+    AUTOPLAY_LAST_KEY,
+    autoplayLast,
     cycleDisplayMethod,
     DISPLAY_METHOD_KEY,
     displayMethod,
@@ -12,7 +14,9 @@ import {
     RECENTS_KEY,
     recordRecent,
     resetLibraryState,
+    setAutoplayLast,
     setDisplayMethodPref,
+    toggleAutoplayLast,
     toggleFavorite,
 } from "./library"
 import { player } from "./player"
@@ -91,5 +95,27 @@ describe("library", () => {
 
         expect(cycleDisplayMethod()).toBe("PLAYER_DISPLAY_MODE_LETTER_BOX")
         expect(document.body.dataset.display).toBe("fit")
+    })
+
+    it("persists, toggles, loads and resets autoplayLast", () => {
+        expect(autoplayLast.value).toBe(false)
+
+        setAutoplayLast(true)
+        expect(autoplayLast.value).toBe(true)
+        expect(localStorage.getItem(AUTOPLAY_LAST_KEY)).toBe("true")
+
+        expect(toggleAutoplayLast()).toBe(false)
+        expect(autoplayLast.value).toBe(false)
+        expect(localStorage.getItem(AUTOPLAY_LAST_KEY)).toBe("false")
+
+        localStorage.setItem(AUTOPLAY_LAST_KEY, "true")
+        resetLibraryState()
+        expect(autoplayLast.value).toBe(false)
+
+        initLibrary()
+        expect(autoplayLast.value).toBe(true)
+
+        resetLibraryState()
+        expect(autoplayLast.value).toBe(false)
     })
 })

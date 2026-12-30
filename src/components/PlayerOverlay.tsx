@@ -1,13 +1,22 @@
-import { Heart, Maximize2, Play, RotateCcw, Star, Tv } from "lucide-preact"
+import { ChevronRight, Heart, Maximize2, Play, RotateCcw, Star, Tv } from "lucide-preact"
 import { useEffect, useMemo, useRef, useState } from "preact/hooks"
-import { buildCategories, categoryOfPlaying, getCategoryItems } from "../core/catalog"
+import {
+    CAT_ALL,
+    CAT_FAVORITES,
+    CAT_RECENTS,
+    buildCategories,
+    categoryOfPlaying,
+    getCategoryItems,
+} from "../core/catalog"
 import { registerZoneHandler, scrollFocusedIntoView, type Direction } from "../core/focus"
 import {
     DISPLAY_METHOD_LABELS,
     channelKey,
     cycleDisplayMethod,
     displayMethod,
+    favorites,
     isFavorite,
+    recents,
     toggleFavorite,
 } from "../core/library"
 import {
@@ -25,9 +34,16 @@ import {
     retryPlay,
     zap,
     zapOpen,
+    zapQueue,
 } from "../core/playback"
 import { player } from "../core/player"
-import { activeSourceId, sources } from "../core/sources"
+import {
+    activeSourceId,
+    channelsBySource,
+    refreshSource,
+    sources,
+    sourceStatus,
+} from "../core/sources"
 import { REMOTE_KEYS } from "../core/tizen"
 import { cn } from "../lib/cn"
 import { ChannelLogo } from "./ChannelLogo"
@@ -35,6 +51,8 @@ import { Button } from "./ui/Button"
 
 const OVERLAY_HIDE_MS = 5000
 const PAGE_STEP = 80
+const NUM_JUMP_MS = 1200
+const MAX_NUM_DIGITS = 4
 
 export function PlayerOverlay() {
     const current = playingItem.value
@@ -45,22 +63,31 @@ export function PlayerOverlay() {
 
     const [overlayVisible, setOverlayVisible] = useState(true)
     const [hudFocus, setHudFocus] = useState(0) // 0: Guide, 1: Favorite, 2: Aspect
-    const [errorFocus, setErrorFocus] = useState(0) // 0: Retry, 1: Back
+    const [errorFocus, setErrorFocus] = useState(0) // 0: Retry, 1: Next channel, 2: Back
+    const [paused, setPaused] = useState(false)
+    const [numBuffer, setNumBuffer] = useState("")
     const [zapColumn, setZapColumn] = useState<"cats" | "channels">("channels")
     const [zapCatKey, setZapCatKey] = useState<string>(() =>
-        categoryOfPlaying(playingItem.value, activeSourceId.value),
+        categoryOfPlaying(playingItem.value, playingItem.value?.sourceId ?? activeSourceId.value),
     )
     const [catIndex, setCatIndex] = useState(0)
     const [chanIndex, setChanIndex] = useState(0)
     const [chanLimit, setChanLimit] = useState(PAGE_STEP)
 
     const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const numTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const numBufferRef = useRef("")
     const handlerRef = useRef<(dir: Direction) => boolean>(() => true)
     const catRefs = useRef<Record<string, HTMLButtonElement | null>>({})
     const chanRefs = useRef<Record<string, HTMLButtonElement | null>>({})
 
-    const sourceId = activeSourceId.value ?? current?.sourceId ?? null
-    const categories = useMemo(() => buildCategories(sourceId), [sourceId])
+    const sourceId = current?.sourceId ?? activeSourceId.value ?? null
+    const currentSourceStatus = sourceId ? (sourceStatus.value[sourceId]?.status ?? "idle") : "idle"
+    const sourceLoading = currentSourceStatus === "loading"
+    const categories = useMemo(
+        () => buildCategories(sourceId),
+        [sourceId, favorites.value, recents.value, channelsBySource.value],
+    )
     const activeCategoryKey = categoryOfPlaying(current, sourceId)
     const orderedCategories = useMemo(() => {
         const pinned = categories.slice(0, 3)
@@ -72,8 +99,47 @@ export function PlayerOverlay() {
         }
         return [...pinned, ...rest]
     }, [categories, activeCategoryKey])
-    const zapItems = useMemo(() => getCategoryItems(sourceId, zapCatKey), [sourceId, zapCatKey])
+    const zapItems = useMemo(
+        () => getCategoryItems(sourceId, zapCatKey),
+        [sourceId, zapCatKey, favorites.value, recents.value, channelsBySource.value],
+    )
     const visibleZapItems = zapItems.slice(0, chanLimit)
+    const canZapNext = zapQueue.value.length > 1
+
+    // Auto-load the playing channel's source when launched directly from Home/autoplay
+    useEffect(() => {
+        if (!sourceId) return
+        if ((sourceStatus.value[sourceId]?.status ?? "idle") === "idle") {
+            void refreshSource(sourceId).catch(() => undefined)
+        }
+    }, [sourceId])
+
+    function fallbackCategoryKey(): string {
+        if (recents.value.length > 0) return CAT_RECENTS
+        if (favorites.value.length > 0) return CAT_FAVORITES
+        return CAT_ALL
+    }
+
+    function resolveGuideCategory(preferred: string): string {
+        return orderedCategories.some((c) => c.key === preferred)
+            ? preferred
+            : fallbackCategoryKey()
+    }
+
+    useEffect(() => {
+        if (!guideOpen) return
+        if (!orderedCategories.some((c) => c.key === zapCatKey)) {
+            const fallback = fallbackCategoryKey()
+            setZapCatKey(fallback)
+            const cIdx = Math.max(
+                0,
+                orderedCategories.findIndex((c) => c.key === fallback),
+            )
+            setCatIndex(cIdx)
+            setChanIndex(0)
+            setChanLimit(PAGE_STEP)
+        }
+    }, [guideOpen, zapCatKey, orderedCategories])
 
     function showOverlay() {
         setOverlayVisible(true)
@@ -84,7 +150,8 @@ export function PlayerOverlay() {
     }
 
     function openGuide() {
-        const targetCat = categoryOfPlaying(playingItem.value, sourceId)
+        const preferred = categoryOfPlaying(playingItem.value, sourceId)
+        const targetCat = resolveGuideCategory(preferred)
         setZapCatKey(targetCat)
         const cIdx = Math.max(
             0,
@@ -106,12 +173,53 @@ export function PlayerOverlay() {
 
     const currentKey = current ? `${current.sourceId}:${channelKey(current.channel)}` : ""
 
+    function clearNumTimer() {
+        if (numTimerRef.current) {
+            clearTimeout(numTimerRef.current)
+            numTimerRef.current = null
+        }
+    }
+
+    function clearNumBuffer() {
+        clearNumTimer()
+        numBufferRef.current = ""
+        setNumBuffer("")
+    }
+
+    function commitNumericJump() {
+        const raw = numBufferRef.current
+        clearNumBuffer()
+        if (!raw || playStatus.value === "error") return
+        const targetNumber = Number.parseInt(raw, 10)
+        const queue = zapQueue.value
+        if (!Number.isFinite(targetNumber) || targetNumber < 1 || targetNumber > queue.length) {
+            return
+        }
+        const target = queue[targetNumber - 1]
+        if (!target) return
+        playChannel(target.sourceId, target.channel, queue)
+    }
+
     useEffect(() => {
         showOverlay()
+        setPaused(false)
+        clearNumBuffer()
         return () => {
             if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
         }
     }, [currentKey])
+
+    useEffect(() => {
+        if (status === "error") setErrorFocus(0)
+    }, [status])
+
+    useEffect(() => {
+        if (status === "playing") setPaused(false)
+    }, [status])
+
+    useEffect(() => {
+        return () => clearNumTimer()
+    }, [])
 
     useEffect(() => {
         if (!guideOpen) return
@@ -144,6 +252,12 @@ export function PlayerOverlay() {
         function onMediaKey(event: KeyboardEvent) {
             const code = event.keyCode
             const key = event.key
+            if (numBufferRef.current && (code === REMOTE_KEYS.ENTER || key === "Enter")) {
+                event.preventDefault()
+                event.stopImmediatePropagation()
+                commitNumericJump()
+                return
+            }
             if (code === REMOTE_KEYS.CH_UP || key === "ChannelUp") {
                 event.preventDefault()
                 zap(1)
@@ -171,13 +285,34 @@ export function PlayerOverlay() {
                 key === "MediaPlayPause"
             ) {
                 event.preventDefault()
-                player.toggle()
+                const nextState = player.toggle()
+                setPaused((prev) =>
+                    nextState === "PAUSED" ? true : nextState === "PLAYING" ? false : !prev,
+                )
                 showOverlay()
                 return
             }
             if (code === REMOTE_KEYS.STOP || key === "MediaStop") {
                 event.preventDefault()
                 exitPlayer()
+                return
+            }
+            const isDigit = /^[0-9]$/.test(key)
+            const isDigitCode = code >= 48 && code <= 57
+            if (isDigit || isDigitCode) {
+                if (playStatus.value === "error" || !playingItem.value) return
+                event.preventDefault()
+                if (numBufferRef.current.length >= MAX_NUM_DIGITS) return
+                const digit = isDigit ? key : String.fromCharCode(code)
+                const next = numBufferRef.current + digit
+                numBufferRef.current = next
+                setNumBuffer(next)
+                if (numTimerRef.current) clearTimeout(numTimerRef.current)
+                numTimerRef.current = setTimeout(() => {
+                    numTimerRef.current = null
+                    commitNumericJump()
+                }, NUM_JUMP_MS)
+                return
             }
         }
         window.addEventListener("keydown", onMediaKey)
@@ -188,20 +323,23 @@ export function PlayerOverlay() {
         if (!playingItem.value) return false
 
         if (playStatus.value === "error") {
+            const canNext = zapQueue.value.length > 1
+            const maxErrorIdx = canNext ? 2 : 1
             if (dir === "back") {
                 exitPlayer()
                 return true
             }
             if (dir === "left") {
-                setErrorFocus(0)
+                setErrorFocus((prev) => Math.max(0, prev - 1))
                 return true
             }
             if (dir === "right") {
-                setErrorFocus(1)
+                setErrorFocus((prev) => Math.min(maxErrorIdx, prev + 1))
                 return true
             }
             if (dir === "select") {
                 if (errorFocus === 0) retryPlay()
+                else if (canNext && errorFocus === 1) zap(1)
                 else exitPlayer()
                 return true
             }
@@ -316,6 +454,13 @@ export function PlayerOverlay() {
     const progress = programProgress(program)
     const engineLabel = player.hardware() ? "AVPlay" : (activeEngineLabel.value ?? "Web")
     const showHud = overlayVisible && status !== "error" && !guideOpen
+    const queue = zapQueue.value
+    const queueIndex = queue.findIndex(
+        (item) =>
+            item.sourceId === current.sourceId &&
+            channelKey(item.channel) === channelKey(current.channel),
+    )
+    const queueTotal = queue.length
 
     const renderCategoryButton = (cat: (typeof orderedCategories)[number], index: number) => {
         const selected = cat.key === zapCatKey
@@ -365,6 +510,23 @@ export function PlayerOverlay() {
                 </div>
             )}
 
+            {paused && status === "playing" && !guideOpen && (
+                <div class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center">
+                    <div class="rounded-full bg-[#070a10]/82 px-5 py-2.5 text-[15px] font-medium text-white shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+                        Paused
+                    </div>
+                </div>
+            )}
+
+            {numBuffer && (
+                <div
+                    role="status"
+                    class="pointer-events-none fixed right-12 top-10 z-50 rounded-2xl bg-[#070a10]/88 px-5 py-2.5 font-display text-[28px] font-semibold tracking-[0.06em] text-white shadow-[0_14px_38px_rgba(0,0,0,0.5)]"
+                >
+                    {numBuffer}
+                </div>
+            )}
+
             {status === "error" && (
                 <div class="fixed inset-0 flex items-center justify-center bg-black/72 px-8">
                     <div class="w-full max-w-[560px] rounded-2xl bg-[#070a10]/94 p-9 shadow-[0_24px_64px_rgba(0,0,0,0.65)]">
@@ -387,10 +549,21 @@ export function PlayerOverlay() {
                                 <RotateCcw size={18} />
                                 Retry
                             </Button>
+                            {canZapNext && (
+                                <Button
+                                    variant="secondary"
+                                    size="lg"
+                                    focused={errorFocus === 1}
+                                    onClick={() => zap(1)}
+                                >
+                                    <ChevronRight size={18} />
+                                    Next channel
+                                </Button>
+                            )}
                             <Button
                                 variant="secondary"
                                 size="lg"
-                                focused={errorFocus === 1}
+                                focused={errorFocus === (canZapNext ? 2 : 1)}
                                 onClick={exitPlayer}
                             >
                                 Back
@@ -431,7 +604,16 @@ export function PlayerOverlay() {
                         </div>
                         <div class="tv-scroll flex flex-1 flex-col gap-1.5 overflow-y-auto pr-2">
                             {visibleZapItems.length === 0 ? (
-                                <p class="py-6 text-[14px] text-white/50">No channels here yet.</p>
+                                <p class="flex items-center gap-2.5 py-6 text-[14px] text-white/50">
+                                    {sourceLoading && (
+                                        <span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+                                    )}
+                                    <span>
+                                        {sourceLoading
+                                            ? "Loading channels…"
+                                            : "No channels here yet."}
+                                    </span>
+                                </p>
                             ) : (
                                 visibleZapItems.map((entry, index) => {
                                     const entryKey = `${entry.sourceId}:${channelKey(entry.channel)}`
@@ -535,8 +717,13 @@ export function PlayerOverlay() {
                                 {engineLabel}
                             </span>
                             {sourceName && <span class="text-white/55">{sourceName}</span>}
+                            {queueTotal > 1 && queueIndex >= 0 && (
+                                <span class="rounded-full bg-white/12 px-2.5 py-0.5 text-[12px] font-medium tabular-nums text-white/75">
+                                    {queueIndex + 1} / {queueTotal}
+                                </span>
+                            )}
                         </div>
-                        <h1 class="font-display mt-3 truncate text-[40px] font-semibold tracking-[-0.02em] leading-tight text-white">
+                        <h1 class="font-display mt-3 line-clamp-2 text-[40px] font-semibold tracking-[-0.02em] leading-tight text-white">
                             {current.channel.name}
                         </h1>
                         <p class="mt-1 truncate text-[16px] text-white/60">
