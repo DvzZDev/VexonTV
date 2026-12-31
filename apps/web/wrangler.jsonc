@@ -20,6 +20,5 @@
             "id": "41e3d4d737264f778c285d88cd634250",
         },
     ],
-    // Custom domain route (optional). Left disabled so `wrangler dev` keeps a local origin.
-    // routes: [{ "pattern": "vexontv.app", "custom_domain": true }],
+    "routes": [{ "pattern": "vexontv.app", "custom_domain": true }],
 }
