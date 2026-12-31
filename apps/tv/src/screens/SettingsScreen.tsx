@@ -18,6 +18,7 @@ import {
 } from "../core/library"
 import { player } from "../core/player"
 import { sourceCount } from "../core/sources"
+import { APP_VERSION } from "../core/updates"
 import { cn } from "../lib/cn"
 import {
     backdropEnabled,
@@ -370,7 +371,7 @@ export function SettingsScreen() {
                     </div>
                     <div class="rounded-xl bg-white/[0.05] px-4 py-3">
                         <dt class="text-xs tracking-[0.08em] text-text-3 uppercase">App Version</dt>
-                        <dd class="mt-1 text-base text-text">VexonTV v2.0.0-alpha.0</dd>
+                        <dd class="mt-1 text-base text-text">VexonTV v{APP_VERSION}</dd>
                     </div>
                 </dl>
             </section>

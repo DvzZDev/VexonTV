@@ -4,6 +4,7 @@ import { contentFocus, focusZone } from "../core/focus"
 import { AUTOPLAY_LAST_KEY, autoplayLast, displayMethod, resetLibraryState } from "../core/library"
 import { activeRoute } from "../core/routes"
 import { sources } from "../core/sources"
+import { APP_VERSION } from "../core/updates"
 import { backdropEnabled, themeId } from "../theme/themes"
 import { SettingsScreen } from "./SettingsScreen"
 
@@ -68,6 +69,12 @@ describe("SettingsScreen", () => {
         const { getByText } = render(<SettingsScreen />)
 
         expect(getByText("<video> fallback")).toBeTruthy()
+    })
+
+    it("displays the app version from package.json", () => {
+        const { getByText } = render(<SettingsScreen />)
+
+        expect(getByText(`VexonTV v${APP_VERSION}`)).toBeTruthy()
     })
 
     it("toggles autoplay last channel", () => {

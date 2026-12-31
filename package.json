@@ -20,9 +20,11 @@
     "lint": "eslint apps/*/src packages/*/src tools/*.{js,mjs}",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "pnpm -r --if-present test",
+    "version:check": "node tools/version.mjs check",
+    "version:set": "node tools/version.mjs set",
+    "test": "node --test tools/version.test.mjs && pnpm -r --if-present test",
     "test:watch": "pnpm -r --parallel --if-present test:watch",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "check": "pnpm version:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "icon": "python3 tools/make-icon.py"
   },
   "devDependencies": {

@@ -53,7 +53,22 @@ export default tseslint.config(
         },
     },
     {
-        files: ["tools/*.{js,mjs}"],
+        files: ["tools/*.mjs"],
+        languageOptions: {
+            ecmaVersion: 2022,
+            sourceType: "module",
+            globals: globals.node,
+        },
+        rules: {
+            ...sharedRules,
+            "no-unused-vars": [
+                "error",
+                { args: "none", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
+            ],
+        },
+    },
+    {
+        files: ["tools/*.js"],
         languageOptions: {
             ecmaVersion: 2022,
             sourceType: "script",

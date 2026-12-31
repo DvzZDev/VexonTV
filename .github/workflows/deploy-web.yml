@@ -1,0 +1,56 @@
+name: Deploy Web
+
+on:
+    workflow_dispatch:
+        inputs:
+            dry_run:
+                description: "Validate build and wrangler dry-run without deploying"
+                type: boolean
+                required: false
+                default: false
+
+concurrency:
+    group: deploy-web
+    cancel-in-progress: false
+
+permissions:
+    contents: read
+
+jobs:
+    deploy:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v4
+            - uses: pnpm/action-setup@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: pnpm
+            - name: Install dependencies
+              run: pnpm install --frozen-lockfile
+            - name: Check versions
+              run: pnpm version:check
+            - name: Test shared
+              run: pnpm --filter @vexontv/shared test
+            - name: Typecheck web
+              run: pnpm --filter @vexontv/web typecheck
+            - name: Test web
+              run: pnpm --filter @vexontv/web test
+            - name: Build web
+              run: pnpm --filter @vexontv/web build
+            - name: Wrangler dry-run
+              if: ${{ inputs.dry_run }}
+              run: pnpm --filter @vexontv/web exec wrangler deploy --dry-run
+            - name: Deploy to Cloudflare Workers
+              if: ${{ !inputs.dry_run }}
+              env:
+                  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+                  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+              run: |
+                  set -euo pipefail
+                  if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+                      echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets must be set"
+                      exit 1
+                  fi
+                  pnpm --filter @vexontv/web exec wrangler deploy

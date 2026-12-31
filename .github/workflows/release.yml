@@ -1,8 +1,13 @@
-name: release
+name: Release
 
 on:
     push:
         tags: ["v*"]
+    workflow_dispatch:
+
+concurrency:
+    group: release-${{ github.ref }}
+    cancel-in-progress: false
 
 permissions:
     contents: write
@@ -10,17 +15,75 @@ permissions:
 jobs:
     release:
         runs-on: ubuntu-latest
+        timeout-minutes: 15
         steps:
             - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
             - uses: pnpm/action-setup@v4
             - uses: actions/setup-node@v4
               with:
                   node-version: 22
                   cache: pnpm
-            - run: pnpm install --frozen-lockfile
-            - run: pnpm check
-            - run: pnpm build:wgt
+            - name: Resolve & validate release target
+              id: meta
+              run: |
+                  set -euo pipefail
+
+                  if [ "${{ github.event_name }}" = "push" ]; then
+                      TAG="$GITHUB_REF_NAME"
+                  else
+                      TAG="v$(node tools/version.mjs print)"
+                  fi
+
+                  node tools/version.mjs check --tag "$TAG"
+
+                  if [[ "$TAG" == *-* ]]; then
+                      PRERELEASE="true"
+                  else
+                      PRERELEASE="false"
+                  fi
+
+                  git fetch --no-tags origin main
+                  git fetch --no-tags origin v2 || true
+
+                  if [ "$PRERELEASE" = "false" ]; then
+                      if ! git merge-base --is-ancestor HEAD origin/main; then
+                          echo "::error::Stable releases must be built from main"
+                          exit 1
+                      fi
+                  else
+                      if ! git merge-base --is-ancestor HEAD origin/main &&
+                          ! (git rev-parse --verify --quiet origin/v2 >/dev/null &&
+                              git merge-base --is-ancestor HEAD origin/v2); then
+                          echo "::error::Prerelease must be built from main or v2"
+                          exit 1
+                      fi
+                  fi
+
+                  if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+                      if [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
+                          echo "::error::Tag $TAG already exists on origin; refusing to overwrite"
+                          exit 1
+                      fi
+                  fi
+
+                  echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+                  echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+            - name: Install dependencies
+              run: pnpm install --frozen-lockfile
+            - name: Check
+              run: pnpm check
+            - name: Build TV & package WGT
+              run: pnpm build:wgt
+            - name: Generate checksum
+              run: cd dist && sha256sum VexonTV.wgt > VexonTV.wgt.sha256
             - uses: softprops/action-gh-release@v2
               with:
-                  files: dist/VexonTV.wgt
-                  prerelease: ${{ contains(github.ref_name, '-') }}
+                  tag_name: ${{ steps.meta.outputs.tag }}
+                  target_commitish: ${{ github.sha }}
+                  generate_release_notes: true
+                  prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+                  files: |
+                      dist/VexonTV.wgt
+                      dist/VexonTV.wgt.sha256

@@ -3,6 +3,7 @@ import type { Plugin } from "vite"
 import preact from "@preact/preset-vite"
 import tailwindcss from "@tailwindcss/vite"
 import { viteSingleFile } from "vite-plugin-singlefile"
+import pkg from "./package.json" with { type: "json" }
 
 const CORS_HEADERS: Record<string, string> = {
     "Access-Control-Allow-Origin": "*",
@@ -253,6 +254,9 @@ function devStreamProxy(): Plugin {
 
 export default defineConfig({
     base: "./",
+    define: {
+        __APP_VERSION__: JSON.stringify(pkg.version),
+    },
     plugins: [preact(), tailwindcss(), viteSingleFile(), devStreamProxy()],
     build: {
         target: "es2020",

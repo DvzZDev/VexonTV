@@ -1,18 +1,25 @@
 # Contributing
 
-Small app, few rules. `pnpm test` is the gate: if it is green and the commit reads right, the
-pull request is fine. Nothing here is set in stone — if a rule gets in the way of a good
-patch, say so in the pull request instead of working around it.
+Monorepo, still a small set of rules. `pnpm check` is the gate: if it is green and the commit
+reads right, the pull request is fine. Nothing here is set in stone — if a rule gets in the way
+of a good patch, say so in the pull request instead of working around it.
 
 ## Before you start
 
-- Node 20.19+, 22.13+ or 24+.
+- Node 22+.
 - **pnpm only.** `tools/only-pnpm.mjs` runs on `preinstall` and aborts `npm` and `yarn`,
   which would write a second lockfile next to `pnpm-lock.yaml`.
-- A browser helps: `test/layout.js` measures the real grid in headless Chrome. Without one
-  it skips itself rather than lie, so a green run on a machine with no Chrome proves less.
-- There is no build step and there must not be one. The file you edit is the file that
-  ships to the TV.
+- Python 3 — only needed for `pnpm build:wgt`, which packages the TV bundle with
+  `tools/build-wgt.py`.
+
+## Monorepo layout
+
+- `apps/tv` — Samsung Tizen TV app (`@vexontv/tv`): Preact + Vite single-file bundle, AVPlay
+  with HTML5 fallback.
+- `apps/web` — landing page + mobile QR pairing (`@vexontv/web`): Astro + Preact on Cloudflare
+  Workers.
+- `packages/shared` — shared source parsers, `SyncPayloadV1` contract, and E2EE
+  (`@noble/ciphers`).
 
 ## The flow
 
@@ -20,32 +27,37 @@ patch, say so in the pull request instead of working around it.
 # fork, then
 git clone git@github.com:<you>/VexonTV.git && cd VexonTV
 pnpm install
-git switch -c fix/whatever
+git switch -c fix/whatever origin/v2   # use origin/main once v2 ships
 # change something
-pnpm test
+pnpm dev:tv   # TV app
+pnpm dev:web  # landing page + QR pairing
+pnpm check
 git commit
 ```
 
-Open the pull request against `main`. CI runs the same `pnpm test` on every pull request
-(`.github/workflows/test.yml`), but run it before you push: a red check reads better on your
-machine, and the layout suite is the one that quietly skips itself when it cannot measure.
+Open the pull request against `v2` (or `main` once v2 ships). CI (`.github/workflows/test.yml`)
+runs `pnpm check` on every pull request and also packages `dist/VexonTV.wgt` as a downloadable
+artifact so you can test the build on a TV. Run `pnpm check` before you push: a red check reads
+better on your machine.
 
-## What `pnpm test` is
+## What `pnpm check` is
 
-`prettier --check . && eslint js/ test/ tools/` first, then `test/check.js` (the sources with
-no DOM: parsers, sources, filters, storage, EPG), `test/dom.js` (the whole app in jsdom,
-driven with the remote as a viewer would) and `test/layout.js` (the 64px grid, the rail and
-the preview hole, measured in a real browser). A style nit fails before a real test runs, on
-purpose: `pnpm format` and `pnpm lint` fix it for you.
+`pnpm version:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build`.
+
+`version:check` verifies the lockstep versions across all four `package.json` files and the
+numeric core in `apps/tv/config.xml`, and catches hardcoded app versions. Then Prettier, ESLint,
+typechecks, the version tooling tests plus Vitest across every package, and the workspace
+builds. A style nit fails before a real test runs, on purpose: `pnpm format` and `pnpm lint` fix
+it for you.
 
 ## Commits
 
 Conventional Commits, English, imperative, lowercase, scope when it helps:
 
 ```
-fix(rail): the source shortcuts answer the remote, drop the recent block
-feat(store): a list that is already imported resyncs, it does not download
-docs: readme as a package for the TV
+fix(tv): the source shortcuts answer the remote, drop the recent block
+feat(shared): a list that is already imported resyncs, it does not download
+docs: document the v2 monorepo flow
 ```
 
 One change per commit, not one file per commit. The body is for the why, not the what: the
@@ -53,31 +65,38 @@ diff already says what.
 
 ## Tests
 
-Any change with a branch, a loop, a parser or a money/security path leaves one runnable check
-behind, in the suite it belongs to. No frameworks beyond what is there, no fixtures nobody
-asked for. If what you fixed cannot be tested here — anything that needs the TV, AVPlay,
-real hardware decoding — say how you checked it instead.
+Any change with a branch, a loop, a parser, or a money/security path leaves one runnable check
+behind, in the package it belongs to (`apps/tv`, `apps/web`, `packages/shared`). No frameworks
+beyond what is there, no fixtures nobody asked for. If what you fixed cannot be tested here —
+anything that needs the TV, AVPlay, real hardware decoding — say how you checked it instead.
 
 ## Style
 
 `pnpm format` and `pnpm lint` own the formatting: four spaces, double quotes, no semicolons,
 100 columns, `const`/`let`, arrow functions, template literals. Do not hand-format and do not
-fight the tools. `eslint.config.mjs` and `.prettierrc` are the whole story, and
-[docs/DEVELOPING.md](docs/DEVELOPING.md) explains the two `var`s that survive on purpose.
+fight the tools. `eslint.config.mjs` and `.prettierrc` are the whole story; the Tizen/AVPlay
+invariants live in [AGENTS.md](AGENTS.md). Comments only where the code cannot say it, and in
+English.
 
-Comments only where the code cannot say it, and in English. `vendor/` is third-party and is
-left alone by both tools.
+## Versioning
+
+Versions are lockstep across the monorepo: root `package.json`, `apps/tv/package.json`,
+`apps/web/package.json`, and `packages/shared/package.json` always share the same SemVer
+version. `apps/tv/config.xml` stores only the numeric `x.y.z` core, as Tizen requires. Bump
+with `pnpm version:set <x.y.z[-prerelease]>`; never hand-edit version strings in individual
+files. `pnpm version:check` (also part of `pnpm check`) catches drift and hardcoded versions.
 
 ## Please do not
 
-- **Add a runtime dependency, or load anything from a CDN.** Preact, its hooks and htm are
-  vendored in `vendor/` precisely so the app boots with no network and no bundler. New
-  dev-only tooling is fine if it earns its place.
 - **Paste real playlists, panel URLs, usernames or MAC addresses** in an issue or a pull
   request. This app is about provider portals; redact the credentials before you quote
-  anything, and use the fake ones from `test/sample.m3u`.
-- **Restructure the focus engine, the 64px grid or the boot sequence** to make one small
-  thing easier. Those three carry the whole interface; open an issue first and let's agree on
-  the shape.
-- Reformat files you did not touch. Prettier is enforced, so a stray reformat hides your
+  anything, and use the fake ones from `apps/tv/test/sample.m3u`.
+- **Break the Tizen/AVPlay invariants.** Read [AGENTS.md](AGENTS.md) before touching
+  `apps/tv/src/core/player.ts`, `apps/tv/config.xml`, or `apps/tv/vite.config.ts` — hardware
+  behavior is not obvious from a browser, and those rules carry the app.
+- **Hand-edit version drift.** Don't edit version strings in individual `package.json` files or
+  `apps/tv/config.xml`; use `pnpm version:set <ver>`.
+- **Load runtime code from a CDN.** The TV app is a single-file `.wgt` that must boot offline;
+  add dependencies through pnpm only when they earn their place.
+- **Reformat files you did not touch.** Prettier is enforced, so a stray reformat hides your
   actual change in the diff.

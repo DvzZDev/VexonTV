@@ -1,17 +1,22 @@
-name: tests
+name: CI
 
 on:
     push:
         branches: [main, v2]
     pull_request:
+    workflow_dispatch:
+
+concurrency:
+    group: ci-${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
 
 permissions:
     contents: read
 
 jobs:
-    test:
+    check:
         runs-on: ubuntu-latest
-        timeout-minutes: 15
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v4
             - uses: pnpm/action-setup@v4
@@ -19,6 +24,25 @@ jobs:
               with:
                   node-version: 22
                   cache: pnpm
-            - run: pnpm install --frozen-lockfile
-            - run: pnpm check
-            - run: pnpm build:wgt
+            - name: Install dependencies
+              run: pnpm install --frozen-lockfile
+            - name: Check versions
+              run: pnpm version:check
+            - name: Check formatting
+              run: pnpm format:check
+            - name: Lint
+              run: pnpm lint
+            - name: Typecheck
+              run: pnpm typecheck
+            - name: Test
+              run: pnpm test
+            - name: Build Web
+              run: pnpm build:web
+            - name: Build TV & package WGT
+              run: pnpm build:wgt
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: VexonTV-wgt
+                  path: dist/VexonTV.wgt
+                  retention-days: 7
+                  if-no-files-found: error

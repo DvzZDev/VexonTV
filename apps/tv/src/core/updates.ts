@@ -1,7 +1,7 @@
 import { signal } from "@preact/signals"
 import { readStorage, writeStorage } from "./tizen"
 
-export const APP_VERSION = "2.0.0-alpha.0"
+export const APP_VERSION = __APP_VERSION__
 export const RELEASES_PAGE_URL = "https://github.com/DvzZDev/VexonTV/releases"
 export const UPDATE_CACHE_KEY = "vexon.updateCheck"
 export const UPDATE_CACHE_TTL_MS = 6 * 60 * 60 * 1000
