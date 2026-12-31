@@ -2,12 +2,14 @@ import { computed, signal } from "@preact/signals"
 import {
     MAX_SYNC_SOURCES,
     normalizeSyncSourceItem,
+    originOf,
+    parseXtreamUrl,
     type SyncSourceItem,
     type SyncStateV2,
 } from "@vexontv/shared"
 import type { Channel, LoadProgress, Source, SourceKind } from "../types/domain"
 import { api, hostOf } from "./api"
-import { LEGACY_STORAGE_KEYS, readStorage, writeStorage } from "./tizen"
+import { hasStorageKey, LEGACY_STORAGE_KEYS, readStorage, writeStorage } from "./tizen"
 
 export const SOURCES_KEY = "vexon.sources"
 export const ACTIVE_SOURCE_KEY = "vexon.activeSourceId"
@@ -54,8 +56,11 @@ function saveSources(): void {
     writeStorage(SOURCES_KEY, sources.value)
 }
 
-function validKind(kind: unknown): SourceKind {
-    return SOURCE_KINDS.includes(kind as SourceKind) ? (kind as SourceKind) : "m3u"
+function inferKind(record: Partial<Source>): SourceKind {
+    if (SOURCE_KINDS.includes(record.kind as SourceKind)) return record.kind as SourceKind
+    if (record.mac) return "stalker"
+    if (record.user) return "xtream"
+    return "m3u"
 }
 
 function validStoredEntries(value: unknown): Array<Partial<Source>> {
@@ -67,20 +72,56 @@ function validStoredEntries(value: unknown): Array<Partial<Source>> {
 }
 
 function normalizeLegacy(record: Partial<Source>, index: number): Source {
-    const kind = validKind(record.kind)
-    const source = record.source || "url"
-    return {
+    const kind = inferKind(record)
+    const source =
+        record.source ||
+        (kind === "stalker"
+            ? "mac"
+            : kind === "xtream"
+              ? record.url && parseXtreamUrl(record.url)
+                  ? "url"
+                  : "creds"
+              : record.text && !originOf(record.url)
+                ? "text"
+                : "url")
+
+    const next: Source = {
         ...record,
         id: record.id || `legacy-${index}-${Date.now()}`,
         kind,
         source,
-        name: record.name || hostOf(record.url || record.origin),
+        name:
+            record.name ||
+            (source === "text" ? "Pasted list" : hostOf(record.url || record.origin)),
     }
+
+    // v1 decorate() stored placeholder url="texto" on pasted M3U lists and copied origin into url
+    // on Xtream creds and Stalker portals, which breaks v2 validation and QR sync snapshots.
+    if (kind === "m3u" && source === "text" && next.url && !originOf(next.url)) {
+        delete next.url
+    }
+    if (kind === "stalker") {
+        if (!next.origin && next.url) next.origin = next.url
+        delete next.url
+    }
+    if (kind === "xtream") {
+        const inline = !next.origin && next.url ? parseXtreamUrl(next.url) : null
+        if (inline) {
+            next.origin = inline.origin
+            next.user = next.user || inline.user
+            next.pass = next.pass || inline.pass
+        }
+        if (source === "creds" && next.url && next.origin && next.url === next.origin) {
+            delete next.url
+        }
+    }
+    delete (next as Partial<Source> & { imported?: unknown }).imported
+
+    return next
 }
 
 export function initSources(): void {
-    const legacyRaw = localStorage.getItem(SOURCES_KEY)
-    if (legacyRaw === null) {
+    if (!hasStorageKey(SOURCES_KEY)) {
         const legacy = readStorage<unknown>(LEGACY_STORAGE_KEYS.lists, [])
         const migrated = validStoredEntries(legacy).map(normalizeLegacy)
         sources.value = migrated

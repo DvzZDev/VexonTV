@@ -1,7 +1,7 @@
 import { signal } from "@preact/signals"
 import type { Channel, DisplayMethod } from "../types/domain"
 import { player } from "./player"
-import { LEGACY_STORAGE_KEYS, readStorage, writeStorage } from "./tizen"
+import { hasStorageKey, LEGACY_STORAGE_KEYS, readStorage, writeStorage } from "./tizen"
 
 export const FAVORITES_KEY = "vexon.favorites"
 export const RECENTS_KEY = "vexon.recents"
@@ -96,7 +96,7 @@ function normalizeLegacyEntries(raw: unknown): ChannelEntry[] {
 }
 
 export function initLibrary(): void {
-    if (localStorage.getItem(FAVORITES_KEY) === null) {
+    if (!hasStorageKey(FAVORITES_KEY)) {
         const migrated = normalizeLegacyEntries(
             readStorage<LegacyFavorite[]>(LEGACY_STORAGE_KEYS.favorites, []),
         )
@@ -107,7 +107,7 @@ export function initLibrary(): void {
         favorites.value = Array.isArray(stored) ? stored : []
     }
 
-    if (localStorage.getItem(RECENTS_KEY) === null) {
+    if (!hasStorageKey(RECENTS_KEY)) {
         const migrated = normalizeLegacyEntries(
             readStorage<LegacyFavorite[]>(LEGACY_STORAGE_KEYS.recent, []),
         ).slice(0, MAX_RECENTS)

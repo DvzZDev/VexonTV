@@ -95,6 +95,14 @@ export const LEGACY_STORAGE_KEYS = {
     recent: "ts.recent",
 } as const
 
+export function hasStorageKey(key: string): boolean {
+    try {
+        return localStorage.getItem(key) !== null
+    } catch {
+        return false
+    }
+}
+
 export function readStorage<T>(key: string, fallback: T): T {
     try {
         const raw = localStorage.getItem(key)

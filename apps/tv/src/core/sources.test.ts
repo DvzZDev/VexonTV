@@ -104,6 +104,90 @@ describe("initSources", () => {
         expect(sources.value[0].kind).toBe("m3u")
     })
 
+    it("cleans v1 decorate() artifacts so all migrated sources survive QR sync snapshots", () => {
+        const v1Lists = [
+            {
+                id: "l1001",
+                kind: "m3u",
+                source: "text",
+                text: "#EXTM3U\n#EXTINF:-1,News\nhttps://stream.example/news.m3u8",
+                url: "texto",
+                name: "Pasted list",
+                imported: true,
+            },
+            {
+                id: "l1002",
+                kind: "xtream",
+                source: "creds",
+                origin: "http://panel.example:8080",
+                url: "http://panel.example:8080",
+                user: "alice",
+                pass: "secret",
+                name: "panel.example:8080",
+                imported: true,
+            },
+            {
+                id: "l1003",
+                kind: "stalker",
+                source: "mac",
+                origin: "http://stb.example:8080",
+                url: "http://stb.example:8080",
+                mac: "00:1A:79:12:34:56",
+                name: "stb.example:8080",
+                imported: true,
+            },
+            {
+                id: "l1004",
+                url: "http://legacy-xtream.example/get.php?username=bob&password=pw",
+                user: "bob",
+                pass: "pw",
+            },
+        ]
+        localStorage.setItem(LEGACY_STORAGE_KEYS.lists, JSON.stringify(v1Lists))
+
+        initSources()
+
+        expect(sources.value).toEqual([
+            {
+                id: "l1001",
+                kind: "m3u",
+                source: "text",
+                text: "#EXTM3U\n#EXTINF:-1,News\nhttps://stream.example/news.m3u8",
+                name: "Pasted list",
+            },
+            {
+                id: "l1002",
+                kind: "xtream",
+                source: "creds",
+                origin: "http://panel.example:8080",
+                user: "alice",
+                pass: "secret",
+                name: "panel.example:8080",
+            },
+            {
+                id: "l1003",
+                kind: "stalker",
+                source: "mac",
+                origin: "http://stb.example:8080",
+                mac: "00:1A:79:12:34:56",
+                name: "stb.example:8080",
+            },
+            {
+                id: "l1004",
+                kind: "xtream",
+                source: "url",
+                origin: "http://legacy-xtream.example",
+                url: "http://legacy-xtream.example/get.php?username=bob&password=pw",
+                user: "bob",
+                pass: "pw",
+                name: "legacy-xtream.example",
+            },
+        ])
+
+        const snapshot = buildSyncSnapshot()
+        expect(snapshot.sources.map((s) => s.id)).toEqual(["l1001", "l1002", "l1003", "l1004"])
+    })
+
     it("skips null and non-object entries when loading legacy and stored sources", () => {
         localStorage.setItem(
             LEGACY_STORAGE_KEYS.lists,
