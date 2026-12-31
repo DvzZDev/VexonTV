@@ -13,7 +13,7 @@ import {
 } from "lucide-preact"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks"
 import { ChannelLogo } from "../components/ChannelLogo"
-import { api } from "../core/api"
+import { ensureEpgLoaded, epgVersion, getNowAndNext } from "../core/epg"
 import {
     focusContent,
     focusZone,
@@ -37,6 +37,7 @@ import {
     formatProgramClock,
     isPlayerOpen,
     isSameChannel,
+    loadChannelEpg,
     playChannel,
     previewActive,
     previewError,
@@ -312,6 +313,7 @@ export function HomeScreen() {
     const currentPreviewError = previewError.value
     const pinnedSidebar = sidebarPinned.value
     const hardware = player.hardware()
+    const currentEpgVersion = epgVersion.value
 
     const visibleRecents = useMemo(() => recEntries.slice(0, MAX_RAIL), [recEntries])
     const visibleFavs = useMemo(() => favEntries.slice(0, MAX_RAIL), [favEntries])
@@ -487,17 +489,31 @@ export function HomeScreen() {
         }
     }, [spotlightSourceId, spotlightKey, spotlightUrl, sourceList.length, isFullscreenOpen])
 
-    // Load EPG for the active hero channel.
+    // Ensure XMLTV guides declared by loaded sources are fetched when landing on Home.
     useEffect(() => {
-        if (!spotlightUrl) {
+        for (const src of sourceList) {
+            if (src.epgUrl) void ensureEpgLoaded(src.epgUrl)
+        }
+    }, [sourceList])
+
+    // Load EPG for the active hero channel (supports Xtream get_short_epg and M3U XMLTV).
+    useEffect(() => {
+        if (!spotlightEntry) {
             setSpotlightEpg([])
             return
         }
+        const source = sourceList.find((src) => src.id === spotlightEntry.sourceId)
+        if (source?.epgUrl) {
+            const xmltvPrograms = getNowAndNext(spotlightEntry.channel, source.epgUrl)
+            if (xmltvPrograms.length > 0) {
+                setSpotlightEpg(xmltvPrograms)
+                return
+            }
+        }
         let cancelled = false
-        void api
-            .loadNowPlaying(spotlightUrl)
+        void loadChannelEpg(spotlightEntry.sourceId, spotlightEntry.channel)
             .then((list) => {
-                if (!cancelled) setSpotlightEpg(list ?? [])
+                if (!cancelled) setSpotlightEpg(list)
             })
             .catch(() => {
                 if (!cancelled) setSpotlightEpg([])
@@ -505,40 +521,64 @@ export function HomeScreen() {
         return () => {
             cancelled = true
         }
-    }, [spotlightUrl])
+    }, [spotlightSourceId, spotlightKey, spotlightUrl, currentEpgVersion, sourceList])
 
     // Lazily fetch current EPG entry for top visible recents and favorites cards.
-    const railEpgUrls = useMemo(() => {
-        const urls = new Set<string>()
-        for (const item of visibleRecents.slice(0, MAX_EPG_PREFETCH)) {
-            if (item.channel.url) urls.add(item.channel.url)
+    const railEpgEntries = useMemo(() => {
+        const seen = new Set<string>()
+        const list: ChannelEntry[] = []
+        for (const item of [
+            ...visibleRecents.slice(0, MAX_EPG_PREFETCH),
+            ...visibleFavs.slice(0, MAX_EPG_PREFETCH),
+        ]) {
+            const key = item.channel.url || `${item.sourceId}:${channelKey(item.channel)}`
+            if (!key || seen.has(key)) continue
+            seen.add(key)
+            list.push(item)
         }
-        for (const item of visibleFavs.slice(0, MAX_EPG_PREFETCH)) {
-            if (item.channel.url) urls.add(item.channel.url)
-        }
-        return Array.from(urls)
+        return list
     }, [visibleRecents, visibleFavs])
 
     useEffect(() => {
-        const missing = railEpgUrls.filter((url) => !(url in railEpg))
-        if (missing.length === 0) return
         let cancelled = false
-        for (const url of missing) {
-            void api
-                .loadNowPlaying(url)
+        const updates: Record<string, Program | null> = {}
+        const pending: ChannelEntry[] = []
+
+        for (const entry of railEpgEntries) {
+            const cacheKey = entry.channel.url
+            if (!cacheKey) continue
+            const source = sourceList.find((src) => src.id === entry.sourceId)
+            if (source?.epgUrl) {
+                const xmltv = getNowAndNext(entry.channel, source.epgUrl)
+                if (xmltv.length > 0) {
+                    updates[cacheKey] = xmltv[0]
+                    continue
+                }
+            }
+            if (!(cacheKey in railEpg)) pending.push(entry)
+        }
+
+        if (Object.keys(updates).length > 0) {
+            setRailEpg((prev) => ({ ...prev, ...updates }))
+        }
+        if (pending.length === 0) return
+
+        for (const entry of pending) {
+            const cacheKey = entry.channel.url
+            void loadChannelEpg(entry.sourceId, entry.channel)
                 .then((list) => {
                     if (cancelled) return
-                    setRailEpg((prev) => ({ ...prev, [url]: list?.[0] ?? null }))
+                    setRailEpg((prev) => ({ ...prev, [cacheKey]: list[0] ?? null }))
                 })
                 .catch(() => {
                     if (cancelled) return
-                    setRailEpg((prev) => ({ ...prev, [url]: null }))
+                    setRailEpg((prev) => ({ ...prev, [cacheKey]: null }))
                 })
         }
         return () => {
             cancelled = true
         }
-    }, [railEpgUrls])
+    }, [railEpgEntries, currentEpgVersion, sourceList])
 
     function toggleHomeMute(): void {
         const next = !homeMuted

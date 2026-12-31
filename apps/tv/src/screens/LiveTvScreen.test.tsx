@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, within } from "@testing-library/preact"
+import { act, cleanup, fireEvent, render, within } from "@testing-library/preact"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { focusZone } from "../core/focus"
+import { ensureEpgLoaded, resetEpgCache } from "../core/epg"
+import { focusZone, handleRemoteKey, modalOpen } from "../core/focus"
 import { resetLibraryState } from "../core/library"
 import { playingItem, previewActive, previewItem, resetPlaybackState } from "../core/playback"
 import {
@@ -39,9 +40,11 @@ describe("LiveTvScreen", () => {
     beforeEach(() => {
         vi.clearAllMocks()
         localStorage.clear()
+        resetEpgCache()
         resetLibraryState()
         resetSourcesState()
         resetPlaybackState()
+        modalOpen.value = false
         focusZone.value = "content"
     })
 
@@ -153,5 +156,87 @@ describe("LiveTvScreen", () => {
         // Clear button resets query
         fireEvent.click(getByLabelText("Clear search"))
         expect(search.value).toBe("")
+    })
+
+    it("renders the program guide under the raised preview when XMLTV data exists", async () => {
+        const now = Date.now()
+        const toXmltv = (ms: number) => {
+            const d = new Date(ms)
+            const p = (n: number) => String(n).padStart(2, "0")
+            return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())} +0000`
+        }
+        const epgUrl = "https://epg.test/tdt.xml"
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(() =>
+                Promise.resolve({
+                    ok: true,
+                    status: 200,
+                    headers: { get: () => "application/xml" },
+                    text: () =>
+                        Promise.resolve(`<tv>
+                            <channel id="la1.es"><display-name>La 1</display-name></channel>
+                            <programme start="${toXmltv(now - 20 * 60_000)}" stop="${toXmltv(now + 40 * 60_000)}" channel="la1.es">
+                                <title>Telediario</title>
+                                <desc>Resumen informativo</desc>
+                            </programme>
+                            <programme start="${toXmltv(now + 40 * 60_000)}" stop="${toXmltv(now + 100 * 60_000)}" channel="la1.es">
+                                <title>Saber y Ganar</title>
+                                <desc>Concurso de cultura general</desc>
+                            </programme>
+                        </tv>`),
+                }),
+            ),
+        )
+        await ensureEpgLoaded(epgUrl)
+
+        sources.value = [{ id: "s1", name: "TDT", kind: "m3u", source: "url", epgUrl }]
+        activeSourceId.value = "s1"
+        channelsBySource.value = {
+            s1: [
+                {
+                    name: "La 1",
+                    group: "General",
+                    logo: "",
+                    tvgId: "la1.es",
+                    url: "http://tv.test/la1.m3u8",
+                },
+                {
+                    name: "No Guide Channel",
+                    group: "Series",
+                    logo: "",
+                    url: "http://tv.test/noguide.m3u8",
+                },
+            ],
+        }
+        sourceStatus.value = { s1: { status: "ready", count: 2 } }
+
+        const { getByLabelText, queryByLabelText } = render(<LiveTvScreen />)
+        const channels = within(getByLabelText("Channels"))
+
+        // Channel with XMLTV guide shows the Program guide section
+        fireEvent.click(channels.getByText("La 1"))
+        const guide = within(getByLabelText("Program guide"))
+        expect(guide.getByText("Telediario")).not.toBeNull()
+        expect(guide.getByText("Resumen informativo")).not.toBeNull()
+        expect(guide.getByText("Saber y Ganar")).not.toBeNull()
+        expect(guide.queryByText("Concurso de cultura general")).toBeNull()
+
+        // Navigate into preview buttons -> down into guide -> down to second show to reveal description
+        const onKey = (key: string) => {
+            act(() => {
+                handleRemoteKey(new KeyboardEvent("keydown", { key }))
+            })
+        }
+        onKey("ArrowRight") // channels -> preview buttons
+        onKey("ArrowDown") // preview -> guide[0]
+        onKey("ArrowDown") // guide[0] -> guide[1]
+        expect(guide.getByText("Concurso de cultura general")).not.toBeNull()
+
+        // Channel without guide hides the section and returns preview to its default spot
+        fireEvent.click(channels.getByText("No Guide Channel"))
+        expect(queryByLabelText("Program guide")).toBeNull()
+
+        vi.unstubAllGlobals()
     })
 })

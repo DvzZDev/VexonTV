@@ -69,6 +69,23 @@ body:not([data-hardware="true"]).previewing:not(.playing) #videoPlayer {
     mask-composite: intersect;
 }
 
+/* On Live TV when a program guide is shown, anchor the preview flush top-right with no overscale. */
+body[data-route="tv"][data-guide="true"]:not([data-hardware="true"]).previewing:not(.playing)
+    #videoPlayer {
+    left: auto;
+    right: 0;
+    object-fit: contain;
+    object-position: right top;
+    -webkit-mask-image:
+        linear-gradient(90deg, transparent 0%, #000 18%, #000 100%),
+        linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image:
+        linear-gradient(90deg, transparent 0%, #000 18%, #000 100%),
+        linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
+    mask-composite: intersect;
+}
+
 /* On Home, fill the upper-right hero stage edge-to-edge and feather smoothly into the backdrop. */
 body[data-route="home"]:not([data-hardware="true"]).previewing:not(.playing) #videoPlayer {
     object-fit: cover;

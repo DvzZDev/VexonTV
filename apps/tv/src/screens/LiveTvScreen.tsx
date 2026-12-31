@@ -21,6 +21,7 @@ import {
     getCategoryItems,
     type SearchScope,
 } from "../core/catalog"
+import { ensureEpgLoaded, epgVersion, getGuidePrograms } from "../core/epg"
 import {
     focusContent,
     focusZone,
@@ -61,7 +62,8 @@ import {
 import { cn } from "../lib/cn"
 import type { PlayerRect } from "../types/domain"
 
-type LiveSection = "sources" | "search" | "cats" | "channels" | "preview" | "empty" | "error"
+type LiveSection =
+    "sources" | "search" | "cats" | "channels" | "preview" | "guide" | "empty" | "error"
 
 const PAGE_STEP = 80
 
@@ -126,6 +128,7 @@ export function LiveTvScreen() {
     const [chanIdx, setChanIdx] = useState(0)
     const [chanLimit, setChanLimit] = useState(PAGE_STEP)
     const [previewBtnIdx, setPreviewBtnIdx] = useState(0)
+    const [guideIdx, setGuideIdx] = useState(0)
     const [errorBtnIdx, setErrorBtnIdx] = useState(0)
 
     const searchRef = useRef<HTMLInputElement>(null)
@@ -133,6 +136,7 @@ export function LiveTvScreen() {
     const catRefs = useRef<Record<string, HTMLButtonElement | null>>({})
     const chanRefs = useRef<Record<string, HTMLButtonElement | null>>({})
     const sourceRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+    const guideRefs = useRef<Record<number, HTMLButtonElement | null>>({})
     const handlerRef = useRef<(dir: Direction) => boolean>(() => false)
 
     const isModalOpen = modalOpen.value
@@ -191,6 +195,7 @@ export function LiveTvScreen() {
     const isFullscreenOpen = isPlayerOpen.value
     const currentPreviewStatus = previewStatus.value
     const currentPreviewError = previewError.value
+    const currentEpgVersion = epgVersion.value
     const isLiveVideoVisible = isPreviewing && currentPreviewStatus === "playing"
 
     // When no live preview is running, mirror the currently focused channel (or last preview).
@@ -201,10 +206,44 @@ export function LiveTvScreen() {
         stageEntry !== null &&
         activePreview !== null &&
         isSameChannel(activePreview, stageEntry.sourceId, stageEntry.channel)
-    const epgNow = stageMatchesEpg ? (previewPrograms.value[0] ?? null) : null
-    const epgNext = stageMatchesEpg ? (previewPrograms.value[1] ?? null) : null
+    const stageSource = stageEntry
+        ? (sourceList.find((s) => s.id === stageEntry.sourceId) ?? null)
+        : null
+    const stageGuidePrograms = useMemo(() => {
+        if (!stageEntry) return []
+        const nowMs = Date.now()
+        if (stageSource?.epgUrl) {
+            const xmltv = getGuidePrograms(
+                stageEntry.channel,
+                stageSource.epgUrl,
+                nowMs - 15 * 60_000,
+                nowMs + 12 * 60 * 60_000,
+            )
+            if (xmltv.length > 0) return xmltv.slice(0, 8)
+        }
+        if (stageMatchesEpg && previewPrograms.value.length > 0) {
+            return previewPrograms.value.slice(0, 8)
+        }
+        return []
+    }, [
+        stageEntry?.sourceId,
+        stageEntry?.channel.name,
+        stageEntry?.channel.tvgId,
+        stageEntry?.channel.url,
+        stageSource?.epgUrl,
+        stageMatchesEpg,
+        previewPrograms.value,
+        currentEpgVersion,
+    ])
+    const hasGuide = stageGuidePrograms.length > 0
+    const epgNow = stageGuidePrograms[0] ?? null
     const epgProgress = programProgress(epgNow)
     const engineLabel = player.hardware() ? "AVPlay" : (activeEngineLabel.value ?? "Web")
+
+    // Keep XMLTV guide warmed for the currently active source when it declares an epgUrl.
+    useEffect(() => {
+        if (currentSource?.epgUrl) void ensureEpgLoaded(currentSource.epgUrl)
+    }, [currentSource?.epgUrl])
 
     function measurePreviewRect(): PlayerRect | null {
         const el = previewStageRef.current
@@ -215,9 +254,13 @@ export function LiveTvScreen() {
         const vh = window.innerHeight || 1080
         const rootStyle = document.documentElement.style
         const left = Math.round(box.left)
-        const width = Math.round(box.width)
-        const height = Math.min(Math.round(box.height), Math.round((width * 9) / 16))
-        const top = Math.max(0, Math.round(box.top + (box.height - height) * 0.42))
+        const width = Math.max(0, Math.round(vw - left))
+        const fullHeight = Math.min(Math.round(box.height), Math.round((width * 9) / 16))
+        // When guide data exists, anchor a true 16:9 preview flush to the top-right (never overscaled).
+        const height = hasGuide ? Math.min(fullHeight, Math.round(box.height * 0.56)) : fullHeight
+        const top = hasGuide
+            ? Math.round(box.top)
+            : Math.max(0, Math.round(box.top + (box.height - height) * 0.42))
         previewStageLeft.value = left
         rootStyle.setProperty("--preview-left", `${left}px`)
         rootStyle.setProperty("--preview-top", `${top}px`)
@@ -233,6 +276,14 @@ export function LiveTvScreen() {
         }
     }
 
+    // Toggle body[data-guide] so CSS switches the preview to edge-to-edge cover fading into the guide.
+    useLayoutEffect(() => {
+        document.body.dataset.guide = String(hasGuide)
+        return () => {
+            delete document.body.dataset.guide
+        }
+    }, [hasGuide])
+
     // Stop live preview synchronously when leaving Live TV so audio/video and backdrop never flash or leak.
     useLayoutEffect(() => {
         return () => {
@@ -240,7 +291,7 @@ export function LiveTvScreen() {
         }
     }, [])
 
-    // Keep preview video surface aligned with the right cinema stage on resize / layout shift / fullscreen exit.
+    // Keep preview video surface aligned with the right cinema stage on resize / layout shift / fullscreen exit / guide toggle.
     useLayoutEffect(() => {
         if (isFullscreenOpen) return
         const sync = () => {
@@ -257,7 +308,7 @@ export function LiveTvScreen() {
             window.removeEventListener("resize", sync)
             observer?.disconnect()
         }
-    }, [isPreviewing, isFullscreenOpen, sourceList.length, status.status])
+    }, [isPreviewing, isFullscreenOpen, sourceList.length, status.status, hasGuide])
 
     // Auto-load the active source on first visit when it is saved but not loaded in memory yet.
     useEffect(() => {
@@ -309,6 +360,15 @@ export function LiveTvScreen() {
     }, [isPreviewing, section, chanIdx, focusedEntry?.sourceId, focusedEntry?.channel.url])
 
     useEffect(() => {
+        if (section === "guide" && !hasGuide) {
+            setSection("preview")
+            setGuideIdx(0)
+            return
+        }
+        setGuideIdx((prev) => Math.min(Math.max(0, stageGuidePrograms.length - 1), prev))
+    }, [section, hasGuide, stageGuidePrograms.length])
+
+    useEffect(() => {
         if (section === "cats") {
             const cat = categories[catIdx]
             if (cat) scrollFocusedIntoView(catRefs.current[cat.key] ?? null)
@@ -322,8 +382,10 @@ export function LiveTvScreen() {
         } else if (section === "sources") {
             const src = sourceList[sourceIdx]
             if (src) scrollFocusedIntoView(sourceRefs.current[src.id] ?? null)
+        } else if (section === "guide") {
+            scrollFocusedIntoView(guideRefs.current[guideIdx] ?? null)
         }
-    }, [section, catIdx, chanIdx, sourceIdx, categories, items, sourceList])
+    }, [section, catIdx, chanIdx, sourceIdx, guideIdx, categories, items, sourceList])
 
     useEffect(() => {
         if (isModalOpen) return
@@ -536,7 +598,13 @@ export function LiveTvScreen() {
                 setSection("search")
                 return true
             }
-            if (dir === "down") return true
+            if (dir === "down") {
+                if (hasGuide) {
+                    setGuideIdx(0)
+                    setSection("guide")
+                }
+                return true
+            }
             if (dir === "select") {
                 if (!stageEntry) return true
                 if (previewBtnIdx === 0) {
@@ -551,6 +619,32 @@ export function LiveTvScreen() {
                         measurePreviewRect(),
                     )
                 }
+                return true
+            }
+            return true
+        }
+
+        if (section === "guide") {
+            if (dir === "left" || dir === "back") {
+                setSection("channels")
+                return true
+            }
+            if (dir === "up") {
+                if (guideIdx === 0) {
+                    setSection("preview")
+                } else {
+                    setGuideIdx((prev) => prev - 1)
+                }
+                return true
+            }
+            if (dir === "down") {
+                setGuideIdx((prev) =>
+                    Math.min(Math.max(0, stageGuidePrograms.length - 1), prev + 1),
+                )
+                return true
+            }
+            if (dir === "select") {
+                if (stageEntry) playChannel(stageEntry.sourceId, stageEntry.channel, items)
                 return true
             }
             return true
@@ -951,12 +1045,18 @@ export function LiveTvScreen() {
                 <div
                     aria-hidden={isLiveVideoVisible}
                     class={cn(
-                        "pointer-events-none absolute inset-0 z-0 flex flex-col items-center justify-center transition-opacity duration-[300ms] ease-[var(--ease-tv)]",
+                        "pointer-events-none absolute inset-0 z-0 flex flex-col items-center transition-opacity duration-[300ms] ease-[var(--ease-tv)]",
+                        hasGuide ? "justify-start pt-[18%]" : "justify-center",
                         isLiveVideoVisible ? "opacity-0" : "opacity-100",
                     )}
                 >
                     {stageEntry ? (
-                        <div class="relative flex flex-col items-center justify-center pb-14">
+                        <div
+                            class={cn(
+                                "relative flex flex-col items-center justify-center",
+                                hasGuide ? "pb-0" : "pb-14",
+                            )}
+                        >
                             <div
                                 aria-hidden="true"
                                 class="pointer-events-none absolute h-[320px] w-[320px] rounded-full"
@@ -1061,129 +1161,226 @@ export function LiveTvScreen() {
                     )}
                 </div>
 
-                {/* Bottom cinema channel info & action pills */}
-                <div class="relative z-10 px-8 pb-8 xl:px-10 xl:pb-10">
+                {/* Bottom cinema channel info, action pills & optional program guide */}
+                <div
+                    class={cn(
+                        "relative z-10 px-8 xl:px-10",
+                        hasGuide ? "pb-6 xl:pb-7" : "pb-8 xl:pb-10",
+                    )}
+                >
                     {stageEntry ? (
-                        <div class="max-w-[680px]">
-                            <div class="flex flex-wrap items-center gap-2 text-[12px] font-medium">
-                                {isStageLive ? (
-                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-live/25 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-white">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-live" />
-                                        {currentPreviewStatus === "playing"
-                                            ? "Live preview"
-                                            : currentPreviewStatus === "error"
-                                              ? "Preview error"
-                                              : "Buffering"}
-                                    </span>
-                                ) : (
-                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/80">
-                                        Preview
-                                    </span>
+                        <div class={cn(hasGuide ? "max-w-[760px]" : "max-w-[680px]")}>
+                            <div
+                                class={cn(
+                                    "flex flex-wrap items-end justify-between gap-4",
+                                    !hasGuide && "flex-col items-start gap-0",
                                 )}
-                                {isStageLive && (
-                                    <span class="rounded-full bg-white/12 px-2.5 py-0.5 text-white/78">
-                                        {engineLabel}
-                                    </span>
-                                )}
-                                {stageSourceName && (
-                                    <span class="text-white/58">{stageSourceName}</span>
-                                )}
-                            </div>
-
-                            <h2 class="font-display mt-3 line-clamp-2 text-[32px] font-semibold leading-[1.08] tracking-[-0.025em] text-white drop-shadow-[0_10px_28px_rgba(0,0,0,0.65)] xl:text-[40px]">
-                                {stageEntry.channel.name}
-                            </h2>
-                            <p class="mt-1.5 truncate text-[15px] text-white/65">
-                                {stageEntry.channel.group || "Other"}
-                                {stageSourceName ? ` · ${stageSourceName}` : ""}
-                            </p>
-
-                            {epgNow && (
-                                <div class="mt-4 max-w-[520px]">
-                                    <div class="flex items-center gap-2.5 text-[14px] text-white/90">
-                                        <span class="truncate font-medium">{epgNow.title}</span>
-                                        {epgNow.start && (
-                                            <span class="shrink-0 text-[12px] tabular-nums text-white/55">
-                                                {formatProgramClock(epgNow.start)} –{" "}
-                                                {formatProgramClock(epgNow.end)}
+                            >
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex flex-wrap items-center gap-2 text-[12px] font-medium">
+                                        {isStageLive ? (
+                                            <span class="inline-flex items-center gap-1.5 rounded-full bg-live/25 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-white">
+                                                <span class="h-1.5 w-1.5 rounded-full bg-live" />
+                                                {currentPreviewStatus === "playing"
+                                                    ? "Live preview"
+                                                    : currentPreviewStatus === "error"
+                                                      ? "Preview error"
+                                                      : "Buffering"}
+                                            </span>
+                                        ) : (
+                                            <span class="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/80">
+                                                Preview
                                             </span>
                                         )}
-                                    </div>
-                                    {epgProgress !== null && (
-                                        <div class="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/18">
-                                            <div
-                                                class="h-full rounded-full bg-white"
-                                                style={{ width: `${epgProgress}%` }}
-                                            />
-                                        </div>
-                                    )}
-                                    {epgNext && (
-                                        <p class="mt-1.5 truncate text-[12px] text-white/55">
-                                            <span class="mr-1.5 font-semibold uppercase tracking-[0.08em] text-white/70">
-                                                Next
+                                        {isStageLive && (
+                                            <span class="rounded-full bg-white/12 px-2.5 py-0.5 text-white/78">
+                                                {engineLabel}
                                             </span>
-                                            {epgNext.title}
-                                        </p>
-                                    )}
-                                </div>
-                            )}
+                                        )}
+                                        {stageSourceName && (
+                                            <span class="text-white/58">{stageSourceName}</span>
+                                        )}
+                                    </div>
 
-                            <div class="mt-5 flex flex-wrap items-center gap-2.5">
-                                <Button
-                                    variant="primary"
-                                    size="md"
-                                    focused={
-                                        inContent && section === "preview" && previewBtnIdx === 0
-                                    }
-                                    onClick={() =>
-                                        playChannel(stageEntry.sourceId, stageEntry.channel, items)
-                                    }
+                                    <h2
+                                        class={cn(
+                                            "font-display line-clamp-2 font-semibold leading-[1.08] tracking-[-0.025em] text-white drop-shadow-[0_10px_28px_rgba(0,0,0,0.65)]",
+                                            hasGuide
+                                                ? "mt-2 text-[26px] xl:text-[32px]"
+                                                : "mt-3 text-[32px] xl:text-[40px]",
+                                        )}
+                                    >
+                                        {stageEntry.channel.name}
+                                    </h2>
+                                    <p class="mt-1 truncate text-[14px] text-white/65">
+                                        {stageEntry.channel.group || "Other"}
+                                        {stageSourceName ? ` · ${stageSourceName}` : ""}
+                                    </p>
+                                </div>
+
+                                <div
+                                    class={cn(
+                                        "flex flex-wrap items-center gap-2.5",
+                                        hasGuide ? "shrink-0 pb-0.5" : "mt-5",
+                                    )}
                                 >
-                                    <Play size={16} class="fill-current" />
-                                    Watch fullscreen
-                                </Button>
-                                <Button
-                                    variant="secondary"
-                                    size="md"
-                                    focused={
-                                        inContent && section === "preview" && previewBtnIdx === 1
-                                    }
-                                    onClick={() =>
-                                        toggleFavorite(stageEntry.sourceId, stageEntry.channel)
-                                    }
-                                >
-                                    <Heart size={15} class={stageFav ? "fill-current" : ""} />
-                                    {stageFav ? "Saved" : "Favorite"}
-                                </Button>
-                                {isStageLive && currentPreviewStatus === "error" && (
+                                    <Button
+                                        variant="primary"
+                                        size="md"
+                                        focused={
+                                            inContent &&
+                                            section === "preview" &&
+                                            previewBtnIdx === 0
+                                        }
+                                        onClick={() =>
+                                            playChannel(
+                                                stageEntry.sourceId,
+                                                stageEntry.channel,
+                                                items,
+                                            )
+                                        }
+                                    >
+                                        <Play size={16} class="fill-current" />
+                                        Watch fullscreen
+                                    </Button>
                                     <Button
                                         variant="secondary"
                                         size="md"
                                         focused={
                                             inContent &&
                                             section === "preview" &&
-                                            previewBtnIdx === 2
+                                            previewBtnIdx === 1
                                         }
                                         onClick={() =>
-                                            startPreview(
-                                                stageEntry.sourceId,
-                                                stageEntry.channel,
-                                                items,
-                                                measurePreviewRect(),
-                                            )
+                                            toggleFavorite(stageEntry.sourceId, stageEntry.channel)
                                         }
                                     >
-                                        <RotateCcw size={15} />
-                                        Retry preview
+                                        <Heart size={15} class={stageFav ? "fill-current" : ""} />
+                                        {stageFav ? "Saved" : "Favorite"}
                                     </Button>
-                                )}
+                                    {isStageLive && currentPreviewStatus === "error" && (
+                                        <Button
+                                            variant="secondary"
+                                            size="md"
+                                            focused={
+                                                inContent &&
+                                                section === "preview" &&
+                                                previewBtnIdx === 2
+                                            }
+                                            onClick={() =>
+                                                startPreview(
+                                                    stageEntry.sourceId,
+                                                    stageEntry.channel,
+                                                    items,
+                                                    measurePreviewRect(),
+                                                )
+                                            }
+                                        >
+                                            <RotateCcw size={15} />
+                                            Retry preview
+                                        </Button>
+                                    )}
+                                </div>
                             </div>
 
-                            <p class="mt-3.5 text-[12px] text-white/48">
-                                {isStageLive
-                                    ? "Press OK again on this channel for fullscreen"
-                                    : "Press OK once to preview · press OK again for fullscreen"}
-                            </p>
+                            {hasGuide ? (
+                                <section
+                                    aria-label="Program guide"
+                                    class="tv-scroll mt-5 flex max-h-[36vh] flex-col overflow-y-auto border-t border-white/[0.09] pr-1"
+                                >
+                                    {stageGuidePrograms.map((prog, i) => {
+                                        const isNow = i === 0
+                                        const focused =
+                                            inContent && section === "guide" && guideIdx === i
+                                        const showDesc =
+                                            Boolean(prog.description) && (isNow || focused)
+                                        return (
+                                            <button
+                                                key={`${prog.start}:${prog.title}:${i}`}
+                                                ref={(el) => {
+                                                    guideRefs.current[i] = el
+                                                }}
+                                                type="button"
+                                                onClick={() => {
+                                                    setSection("guide")
+                                                    setGuideIdx(i)
+                                                    if (stageEntry && isNow) {
+                                                        playChannel(
+                                                            stageEntry.sourceId,
+                                                            stageEntry.channel,
+                                                            items,
+                                                        )
+                                                    }
+                                                }}
+                                                class={cn(
+                                                    "flex w-full flex-col border-b border-l-2 border-b-white/[0.07] py-2.5 pl-3.5 pr-3 text-left outline-none transition-[background-color,border-color,color] duration-[150ms] ease-[var(--ease-tv)]",
+                                                    focused
+                                                        ? "border-l-white bg-gradient-to-r from-white/[0.14] to-transparent"
+                                                        : isNow
+                                                          ? "border-l-live bg-gradient-to-r from-white/[0.06] to-transparent hover:from-white/[0.1]"
+                                                          : "border-l-transparent hover:bg-white/[0.04]",
+                                                )}
+                                            >
+                                                <div class="flex items-baseline gap-4">
+                                                    <span
+                                                        class={cn(
+                                                            "w-[98px] shrink-0 text-[12px] font-medium tabular-nums",
+                                                            focused
+                                                                ? "text-white/85"
+                                                                : isNow
+                                                                  ? "text-white/75"
+                                                                  : "text-white/46",
+                                                        )}
+                                                    >
+                                                        {prog.start
+                                                            ? `${formatProgramClock(prog.start)} – ${formatProgramClock(prog.end)}`
+                                                            : isNow
+                                                              ? "Now"
+                                                              : "Next"}
+                                                    </span>
+                                                    <span
+                                                        class={cn(
+                                                            "min-w-0 flex-1 truncate",
+                                                            isNow
+                                                                ? "text-[15px] font-semibold text-white"
+                                                                : focused
+                                                                  ? "text-[14px] font-semibold text-white"
+                                                                  : "text-[14px] font-medium text-white/80",
+                                                        )}
+                                                    >
+                                                        {prog.title}
+                                                    </span>
+                                                    {isNow && (
+                                                        <span class="flex shrink-0 items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-white/85">
+                                                            <span class="h-1.5 w-1.5 rounded-full bg-live" />
+                                                            Live
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {showDesc && (
+                                                    <p class="mt-1 pl-[114px] line-clamp-2 text-[12px] leading-snug text-white/55">
+                                                        {prog.description}
+                                                    </p>
+                                                )}
+                                                {isNow && epgProgress !== null && (
+                                                    <div class="mt-2 ml-[114px] h-[2px] overflow-hidden bg-white/18">
+                                                        <div
+                                                            class="h-full bg-white transition-[width] duration-300"
+                                                            style={{ width: `${epgProgress}%` }}
+                                                        />
+                                                    </div>
+                                                )}
+                                            </button>
+                                        )
+                                    })}
+                                </section>
+                            ) : (
+                                <p class="mt-3.5 text-[12px] text-white/48">
+                                    {isStageLive
+                                        ? "Press OK again on this channel for fullscreen"
+                                        : "Press OK once to preview · press OK again for fullscreen"}
+                                </p>
+                            )}
                         </div>
                     ) : (
                         <p class="text-[14px] text-white/50">

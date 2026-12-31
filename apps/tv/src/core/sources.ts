@@ -9,6 +9,7 @@ import {
 } from "@vexontv/shared"
 import type { Channel, LoadProgress, Source, SourceKind } from "../types/domain"
 import { api, hostOf } from "./api"
+import { ensureEpgLoaded } from "./epg"
 import { hasStorageKey, LEGACY_STORAGE_KEYS, readStorage, writeStorage } from "./tizen"
 
 export const SOURCES_KEY = "vexon.sources"
@@ -190,16 +191,23 @@ export function refreshSource(id: string): Promise<Channel[]> {
         .then(
             (channels) => {
                 if (isStale()) return channels
-                if (candidate.token !== source.token || candidate.endpoint !== source.endpoint) {
+                if (
+                    candidate.token !== source.token ||
+                    candidate.endpoint !== source.endpoint ||
+                    candidate.epgUrl !== source.epgUrl
+                ) {
                     sources.value = sources.value.map((entry) => {
                         if (entry.id !== id) return entry
                         const updated: Source = { ...entry }
                         if (candidate.token !== undefined) updated.token = candidate.token
                         if (candidate.endpoint !== undefined) updated.endpoint = candidate.endpoint
+                        if (candidate.epgUrl !== undefined) updated.epgUrl = candidate.epgUrl
                         return updated
                     })
                     saveSources()
                 }
+                const epgUrl = candidate.epgUrl ?? source.epgUrl
+                if (epgUrl) void ensureEpgLoaded(epgUrl)
                 channelsBySource.value = { ...channelsBySource.value, [id]: channels }
                 sourceStatus.value = {
                     ...sourceStatus.value,
@@ -233,6 +241,9 @@ export async function testAndSaveSource(
     const savedDraft: Omit<Source, "id"> = { ...draft }
     if (candidate.token !== undefined) savedDraft.token = candidate.token
     if (candidate.endpoint !== undefined) savedDraft.endpoint = candidate.endpoint
+    if (candidate.epgUrl !== undefined) savedDraft.epgUrl = candidate.epgUrl
+    const epgUrl = candidate.epgUrl ?? draft.epgUrl
+    if (epgUrl) void ensureEpgLoaded(epgUrl)
     return addSource(savedDraft, channels)
 }
 

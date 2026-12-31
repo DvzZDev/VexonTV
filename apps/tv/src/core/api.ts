@@ -26,25 +26,70 @@ interface PendingChannel {
     name: string
     group: string
     logo: string
+    tvgId?: string
     url?: string
 }
 
-function lineFeeder(emit: (channel: Channel) => void): (line: string) => void {
+export function parseM3uEpgUrl(headerLine: string): string | null {
+    const cleaned = headerLine.replace(/^\uFEFF/, "").trim()
+    if (!cleaned || !/^#EXTM3U\b/i.test(cleaned)) return null
+    const attrRe = /([a-zA-Z0-9-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,]+))/g
+    let match: RegExpExecArray | null
+    while ((match = attrRe.exec(cleaned)) !== null) {
+        const key = match[1].toLowerCase()
+        if (key !== "url-tvg" && key !== "x-tvg-url" && key !== "tvg-url" && key !== "epg-url") {
+            continue
+        }
+        const value = match[2] ?? match[3] ?? match[4] ?? ""
+        const parts = value.split(",").map((part) => part.trim())
+        for (const part of parts) {
+            if (/^https?:\/\//i.test(part)) return part
+        }
+    }
+    return null
+}
+
+function findM3uEpgUrl(text: string): string | null {
+    const lines = text.split("\n", 10)
+    for (let i = 0; i < lines.length; i++) {
+        const url = parseM3uEpgUrl(lines[i])
+        if (url) return url
+    }
+    return null
+}
+
+function lineFeeder(
+    emit: (channel: Channel) => void,
+    onEpgUrl?: (url: string) => void,
+): (line: string) => void {
     let pending: PendingChannel | null = null
+    let foundEpgUrl = false
     const attrRe = /([a-zA-Z0-9-]+)="([^"]*)"/g
     return function (line: string) {
-        line = line.trim()
+        line = line.replace(/^\uFEFF/, "").trim()
         if (!line) return
+        if (/^#EXTM3U\b/i.test(line)) {
+            if (!foundEpgUrl) {
+                const epgUrl = parseM3uEpgUrl(line)
+                if (epgUrl) {
+                    foundEpgUrl = true
+                    if (onEpgUrl) onEpgUrl(epgUrl)
+                }
+            }
+            return
+        }
         if (line.indexOf("#EXTINF") === 0) {
             const map: Record<string, string> = {}
             let match: RegExpExecArray | null
             attrRe.lastIndex = 0
             while ((match = attrRe.exec(line)) !== null) map[match[1].toLowerCase()] = match[2]
             const name = line.match(/,(.*)$/)
+            const tvgId = (map["tvg-id"] || "").trim()
             pending = {
                 name: name ? name[1].trim() : "Canal",
                 group: map["group-title"] || "Otros",
                 logo: map["tvg-logo"] || "",
+                ...(tvgId ? { tvgId } : {}),
             }
             return
         }
@@ -143,6 +188,7 @@ function readStream(
     res: Response,
     onProgress?: (p: LoadProgress) => void,
     onActivity?: () => void,
+    onEpgUrl?: (url: string) => void,
 ): Promise<Channel[]> {
     const reader = res.body!.getReader()
     const decoder = new TextDecoder()
@@ -150,7 +196,7 @@ function readStream(
     let tail = ""
     const feed = lineFeeder((channel) => {
         channels.push(channel)
-    })
+    }, onEpgUrl)
 
     function step(): Promise<Channel[]> {
         return reader.read().then((result) => {
@@ -219,35 +265,50 @@ function fetchPlaylistUrl(rawUrl: string): string {
     return rawUrl
 }
 
-function loadM3uUrl(url: string, onProgress?: (p: LoadProgress) => void): Promise<Channel[]> {
+function loadM3uUrl(
+    url: string,
+    onProgress?: (p: LoadProgress) => void,
+    onEpgUrl?: (epgUrl: string) => void,
+): Promise<Channel[]> {
     if (onProgress) onProgress({ label: "Connecting" })
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null
     const init = controller ? { signal: controller.signal } : undefined
-    const target = fetchPlaylistUrl(url)
-    return withTimeout(fetch(target, init), "The playlist is not responding").then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return withTimeout(fetch(fetchPlaylistUrl(url), init), "The playlist is not responding").then(
+        (res) => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}`)
 
-        const canStream = Boolean(
-            res.body &&
-            typeof res.body.getReader === "function" &&
-            typeof TextDecoder !== "undefined",
-        )
-        if (canStream) {
-            return withStreamTimeout(
-                (onActivity) => readStream(res, onProgress, onActivity),
-                () => controller?.abort(),
+            const canStream = Boolean(
+                res.body &&
+                typeof res.body.getReader === "function" &&
+                typeof TextDecoder !== "undefined",
             )
-        }
+            if (canStream) {
+                return withStreamTimeout(
+                    (onActivity) => readStream(res, onProgress, onActivity, onEpgUrl),
+                    () => controller?.abort(),
+                )
+            }
 
-        return withStreamTimeout(
-            () => res.text(),
-            () => controller?.abort(),
-        ).then(parseM3u)
-    })
+            return withStreamTimeout(
+                () => res.text(),
+                () => controller?.abort(),
+            ).then((text) => {
+                const epgUrl = findM3uEpgUrl(text)
+                if (epgUrl && onEpgUrl) onEpgUrl(epgUrl)
+                return parseM3u(text)
+            })
+        },
+    )
 }
 
-function loadM3uText(text: string, onProgress?: (p: LoadProgress) => void): Promise<Channel[]> {
+function loadM3uText(
+    text: string,
+    onProgress?: (p: LoadProgress) => void,
+    onEpgUrl?: (epgUrl: string) => void,
+): Promise<Channel[]> {
     if (onProgress) onProgress({ label: "Reading" })
+    const epgUrl = findM3uEpgUrl(text)
+    if (epgUrl && onEpgUrl) onEpgUrl(epgUrl)
     const channels = parseM3u(text)
     if (!channels.length) throw new Error("That text has no channels (missing #EXTM3U?)")
     return Promise.resolve(channels)
@@ -315,14 +376,22 @@ export function loadNowPlaying(url: string): Promise<Program[] | null> {
                 return {
                     title: decodeBase64(item.title) || item.title || "",
                     description: decodeBase64(item.description) || "",
-                    start: decodeBase64(item.start) || "",
-                    end: decodeBase64(item.end) || "",
+                    start: decodeEpgTime(item.start),
+                    end: decodeEpgTime(item.end),
                 }
             })
         })
         .catch(() => {
             return []
         })
+}
+
+function decodeEpgTime(value?: string): string {
+    if (!value) return ""
+    const trimmed = value.trim()
+    // Xtream panels typically return plain timestamps ("YYYY-MM-DD HH:MM:SS"), not base64.
+    if (/^\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}/.test(trimmed)) return trimmed
+    return decodeBase64(trimmed) || trimmed
 }
 
 function decodeBase64(value?: string): string {
@@ -473,8 +542,12 @@ export function load(list: Source, onProgress?: (p: LoadProgress) => void): Prom
         return loadXtream(portal, onProgress)
     }
 
-    if (list.source === "text") return loadM3uText(list.text ?? "", onProgress)
-    if (list.source === "url" || list.url) return loadM3uUrl(list.url ?? "", onProgress)
+    const captureEpgUrl = (epgUrl: string) => {
+        if (!list.epgUrl) list.epgUrl = epgUrl
+    }
+    if (list.source === "text") return loadM3uText(list.text ?? "", onProgress, captureEpgUrl)
+    if (list.source === "url" || list.url)
+        return loadM3uUrl(list.url ?? "", onProgress, captureEpgUrl)
     return Promise.reject(new Error("I do not know how to load that source"))
 }
 
@@ -494,6 +567,7 @@ const api = {
     load,
     match,
     parseM3u,
+    parseM3uEpgUrl,
     parseXtreamUrl,
     parsePortal,
     parseLiveUrl,

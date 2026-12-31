@@ -13,6 +13,7 @@ import api, {
     parseAuto,
     parseLiveUrl,
     parseM3u,
+    parseM3uEpgUrl,
     parsePortal,
     parseXtreamUrl,
     resolveStalkerUrl,
@@ -66,6 +67,40 @@ describe("parseM3u", () => {
             group: "Otros",
             logo: "",
             url: "http://x/y",
+        })
+    })
+
+    it("parses url-tvg/x-tvg-url from #EXTM3U header and tvg-id on channels", () => {
+        expect(
+            parseM3uEpgUrl(
+                '#EXTM3U url-tvg="https://epg.example/guide.xml.gz,https://backup.example/epg.xml"',
+            ),
+        ).toBe("https://epg.example/guide.xml.gz")
+        expect(parseM3uEpgUrl('#EXTM3U x-tvg-url="http://epg.example/alt.xml"')).toBe(
+            "http://epg.example/alt.xml",
+        )
+        expect(parseM3uEpgUrl("#EXTM3U")).toBeNull()
+
+        const [channel] = parseM3u(
+            '#EXTM3U url-tvg="https://epg.example/guide.xml"\n#EXTINF:-1 tvg-id="la1.es" tvg-logo="https://img/la1.png" group-title="TDT",La 1\nhttps://stream.example/la1.m3u8',
+        )
+        expect(channel).toEqual({
+            name: "La 1",
+            group: "TDT",
+            logo: "https://img/la1.png",
+            tvgId: "la1.es",
+            url: "https://stream.example/la1.m3u8",
+        })
+
+        // TDTChannels emits a comment #EXTM3U line before the #EXTM3U url-tvg line.
+        const source: Source = {
+            id: "tdt",
+            kind: "m3u",
+            source: "text",
+            text: '#EXTM3U @LaQuay https://github.com/LaQuay/TDTChannels\n#EXTM3U url-tvg="https://www.tdtchannels.com/epg/TV.xml.gz"\n#EXTINF:-1 tvg-id="La1.TV",La 1\nhttps://example.com/la1.m3u8',
+        }
+        return load(source).then(() => {
+            expect(source.epgUrl).toBe("https://www.tdtchannels.com/epg/TV.xml.gz")
         })
     })
 })
@@ -307,6 +342,12 @@ describe("loaders", () => {
                             start: btoa("10:00"),
                             end: btoa("11:00"),
                         },
+                        {
+                            title: btoa("Cine"),
+                            description: btoa("Accion"),
+                            start: "2026-12-31 03:00:00",
+                            end: "2026-12-31 04:30:00",
+                        },
                     ],
                 }),
             )
@@ -315,6 +356,12 @@ describe("loaders", () => {
 
         expect(await loadNowPlaying("http://panel.example/live/u/p/1.ts")).toEqual([
             { title: "Noticias", description: "Resumen", start: "10:00", end: "11:00" },
+            {
+                title: "Cine",
+                description: "Accion",
+                start: "2026-12-31 03:00:00",
+                end: "2026-12-31 04:30:00",
+            },
         ])
         expect(fetchMock).toHaveBeenCalledWith(
             "http://panel.example/player_api.php?username=u&password=p&action=get_short_epg&stream_id=1&limit=3",

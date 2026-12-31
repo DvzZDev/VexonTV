@@ -13,6 +13,7 @@ export interface Source {
     mac?: string
     token?: string
     endpoint?: string
+    epgUrl?: string
 }
 
 export type SourceDraft = Omit<Source, "id">
@@ -24,6 +25,7 @@ export interface Channel {
     url: string
     streamId?: string
     cmd?: string
+    tvgId?: string
     searchKey?: string
 }
 
@@ -32,6 +34,7 @@ export interface Program {
     description: string
     start: string
     end: string
+    icon?: string
 }
 
 export interface LoadProgress {

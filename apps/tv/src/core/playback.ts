@@ -1,6 +1,7 @@
 import { computed, signal } from "@preact/signals"
 import type { Channel, PlayerRect, Program } from "../types/domain"
 import { api } from "./api"
+import { ensureEpgLoaded, getCachedEpg, getNowAndNext } from "./epg"
 import { closeModalFocus, openModalFocus } from "./focus"
 import { channelKey, recordRecent, syncDisplayMethod } from "./library"
 import { player } from "./player"
@@ -104,6 +105,35 @@ export function clearPreviewCssRect(): void {
     rootStyle.removeProperty("--preview-height")
 }
 
+export function loadChannelEpg(
+    sourceId: string,
+    channel: Channel,
+    resolvedUrl?: string,
+): Promise<Program[]> {
+    const url = resolvedUrl || channel.url
+    const source = sources.value.find((s) => s.id === sourceId)
+    const epgUrl = source?.epgUrl
+
+    if (url) {
+        return api
+            .loadNowPlaying(url)
+            .then((list) => {
+                if (list !== null) return list
+                if (!epgUrl) return []
+                const cached = getCachedEpg(epgUrl)
+                if (cached) return getNowAndNext(channel, epgUrl)
+                return ensureEpgLoaded(epgUrl).then(() => getNowAndNext(channel, epgUrl))
+            })
+            .catch(() => {
+                return epgUrl ? getNowAndNext(channel, epgUrl) : []
+            })
+    }
+
+    if (!epgUrl) return Promise.resolve([])
+    if (getCachedEpg(epgUrl)) return Promise.resolve(getNowAndNext(channel, epgUrl))
+    return ensureEpgLoaded(epgUrl).then(() => getNowAndNext(channel, epgUrl))
+}
+
 export function setPreview(sourceId: string, channel: Channel, queue?: PlayableItem[]): void {
     const next: PlayableItem = { sourceId, channel }
     if (queue && queue.length > 0) zapQueue.value = queue
@@ -111,14 +141,13 @@ export function setPreview(sourceId: string, channel: Channel, queue?: PlayableI
     previewItem.value = next
     previewPrograms.value = []
 
-    const url = channel.url
-    if (!url) return
+    const source = sources.value.find((s) => s.id === sourceId)
+    if (!channel.url && !source?.epgUrl) return
     const seq = ++previewEpgSeq
-    void api
-        .loadNowPlaying(url)
+    void loadChannelEpg(sourceId, channel)
         .then((list) => {
             if (seq !== previewEpgSeq) return
-            previewPrograms.value = list ?? []
+            previewPrograms.value = list
         })
         .catch(() => {
             if (seq !== previewEpgSeq) return
@@ -141,12 +170,10 @@ function clearEpgTimer(): void {
     }
 }
 
-function fetchPlayingEpg(url: string, seq: number): void {
-    void api
-        .loadNowPlaying(url)
-        .then((list) => {
+function fetchPlayingEpg(item: PlayableItem, resolvedUrl: string, seq: number): void {
+    void loadChannelEpg(item.sourceId, item.channel, resolvedUrl)
+        .then((items) => {
             if (seq !== epgSeq) return
-            const items = list ?? []
             nowProgram.value = items[0] ?? null
             nextProgram.value = items[1] ?? null
         })
@@ -157,11 +184,11 @@ function fetchPlayingEpg(url: string, seq: number): void {
         })
 }
 
-function startPlayingEpg(url: string): void {
+function startPlayingEpg(item: PlayableItem, resolvedUrl: string): void {
     clearEpgTimer()
     const seq = ++epgSeq
-    fetchPlayingEpg(url, seq)
-    epgTimer = setInterval(() => fetchPlayingEpg(url, seq), EPG_REFRESH_MS)
+    fetchPlayingEpg(item, resolvedUrl, seq)
+    epgTimer = setInterval(() => fetchPlayingEpg(item, resolvedUrl, seq), EPG_REFRESH_MS)
 }
 
 function syncPreviewAudio(): void {
@@ -242,7 +269,7 @@ function startStream(item: PlayableItem, token: number, previewRect?: PlayerRect
                 else player.play(url)
             }
             if (playingItem.value !== null) {
-                startPlayingEpg(url)
+                startPlayingEpg(item, url)
             }
         })
         .catch((error: unknown) => {
@@ -366,7 +393,7 @@ export function playChannel(sourceId: string, channel: Channel, queue?: Playable
         }
         openModalFocus()
         const url = activeResolvedUrl || item.channel.url
-        if (url) startPlayingEpg(url)
+        if (url) startPlayingEpg(item, url)
         return
     }
 
