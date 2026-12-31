@@ -4,6 +4,7 @@ import { Backdrop } from "./components/Backdrop"
 import { PhoneSyncModal } from "./components/PhoneSyncModal"
 import { PlayerOverlay } from "./components/PlayerOverlay"
 import { Sidebar } from "./components/Sidebar"
+import { UpdateModal } from "./components/UpdateModal"
 import {
     focusContent,
     handleRemoteKey,
@@ -24,6 +25,7 @@ import {
 import { player } from "./core/player"
 import { activeRoute, navigate } from "./core/routes"
 import { initSources, sources } from "./core/sources"
+import { availableUpdate, checkForUpdate, closeUpdateModal, updateModalOpen } from "./core/updates"
 import { cn } from "./lib/cn"
 import { HomeScreen } from "./screens/HomeScreen"
 import { LiveTvScreen } from "./screens/LiveTvScreen"
@@ -48,6 +50,7 @@ export function App() {
         if (autoplayLast.value && last && sources.value.some((s) => s.id === last.sourceId)) {
             playChannel(last.sourceId, last.channel)
         }
+        void checkForUpdate()
     }, [])
 
     useEffect(() => {
@@ -158,6 +161,11 @@ export function App() {
             {playing && <PlayerOverlay />}
             <AddSourceModal open={addOpen} onClose={closeAddModal} />
             <PhoneSyncModal open={phoneSyncOpen} onClose={closePhoneSyncModal} />
+            <UpdateModal
+                open={updateModalOpen.value}
+                update={availableUpdate.value}
+                onClose={closeUpdateModal}
+            />
         </div>
     )
 }

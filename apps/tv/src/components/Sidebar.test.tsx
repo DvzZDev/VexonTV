@@ -1,8 +1,20 @@
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/preact"
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/preact"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { focusZone, sidebarHovered, sidebarIndex, sidebarPinned } from "../core/focus"
+import {
+    focusZone,
+    handleRemoteKey,
+    sidebarHovered,
+    sidebarIndex,
+    sidebarPinned,
+} from "../core/focus"
 import { activeRoute, NAV_ITEMS } from "../core/routes"
 import { resetSourcesState, sources } from "../core/sources"
+import {
+    availableUpdate,
+    resetUpdateState,
+    updateModalOpen,
+    type UpdateInfo,
+} from "../core/updates"
 import { activeThemeMeta, themeId } from "../theme/themes"
 import { Sidebar } from "./Sidebar"
 
@@ -12,6 +24,32 @@ vi.mock("../core/player", () => ({
     },
 }))
 
+function makeUpdate(version = "2.1.0"): UpdateInfo {
+    return {
+        version,
+        tagName: `v${version}`,
+        name: `VexonTV ${version}`,
+        url: `https://github.com/DvzZDev/VexonTV/releases/tag/v${version}`,
+        notes: "- Faster zapping",
+        publishedAt: "2026-01-01T00:00:00Z",
+        prerelease: false,
+        assetName: "VexonTV.wgt",
+    }
+}
+
+function remoteKey(key: string, keyCode?: number) {
+    act(() => {
+        handleRemoteKey(
+            new KeyboardEvent("keydown", {
+                key,
+                keyCode,
+                bubbles: true,
+                cancelable: true,
+            }),
+        )
+    })
+}
+
 function resetState() {
     activeRoute.value = "sources"
     focusZone.value = "sidebar"
@@ -20,6 +58,7 @@ function resetState() {
     sidebarHovered.value = false
     themeId.value = "midnight"
     resetSourcesState()
+    resetUpdateState()
 }
 
 describe("Sidebar", () => {
@@ -144,6 +183,47 @@ describe("Sidebar", () => {
 
         expect(queryByLabelText("Pin sidebar")).toBeNull()
         expect(queryByLabelText("Unpin sidebar")).toBeNull()
+    })
+
+    it("does not render an update warning when no update is available", () => {
+        const { queryByTestId } = render(<Sidebar />)
+
+        expect(queryByTestId("sidebar-update-warning")).toBeNull()
+    })
+
+    it("renders the update warning with version and opens the modal on click", () => {
+        availableUpdate.value = makeUpdate("2.1.0")
+        const { getByTestId, getByText } = render(<Sidebar />)
+
+        const warning = getByTestId("sidebar-update-warning")
+        expect(warning.getAttribute("aria-label")).toBe("Update available: v2.1.0")
+        expect(getByText("Update available")).not.toBeNull()
+        expect(getByText("v2.1.0")).not.toBeNull()
+
+        fireEvent.click(warning)
+        expect(updateModalOpen.value).toBe(true)
+    })
+
+    it("moves D-pad focus to and from the update warning and opens it on Enter", () => {
+        availableUpdate.value = makeUpdate("2.1.0")
+        sidebarIndex.value = NAV_ITEMS.length - 1
+        const { container, getByTestId } = render(<Sidebar />)
+        const settings = container.querySelector("button[aria-label='Settings']") as HTMLElement
+        const warning = getByTestId("sidebar-update-warning")
+
+        expect(settings.getAttribute("data-focused")).toBe("true")
+
+        remoteKey("ArrowDown", 40)
+        expect(warning.getAttribute("data-focused")).toBe("true")
+        expect(settings.getAttribute("data-focused")).toBeNull()
+
+        remoteKey("ArrowUp", 38)
+        expect(settings.getAttribute("data-focused")).toBe("true")
+        expect(warning.getAttribute("data-focused")).toBeNull()
+
+        remoteKey("ArrowDown", 40)
+        remoteKey("Enter", 13)
+        expect(updateModalOpen.value).toBe(true)
     })
 
     it("expands on hover", () => {

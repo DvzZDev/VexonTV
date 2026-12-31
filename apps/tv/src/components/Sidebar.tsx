@@ -1,5 +1,5 @@
 import type { JSX } from "preact"
-import { Home, Layers, Settings, Tv } from "lucide-preact"
+import { AlertTriangle, Home, Layers, Settings, Tv } from "lucide-preact"
 import {
     focusContent,
     focusZone,
@@ -19,8 +19,11 @@ import {
     type RouteId,
 } from "../core/routes"
 import { sourceCount } from "../core/sources"
+import { availableUpdate, openUpdateModal, type UpdateInfo } from "../core/updates"
 import { cn } from "../lib/cn"
 import { activeThemeMeta } from "../theme/themes"
+
+const UPDATE_INDEX = NAV_ITEMS.length
 
 const NAV_ICONS: Record<RouteId, typeof Home> = {
     home: Home,
@@ -101,6 +104,56 @@ function NavRow({ item, globalIndex, expanded }: NavRowProps) {
     )
 }
 
+function UpdateWarningRow({ update, expanded }: { update: UpdateInfo; expanded: boolean }) {
+    const focused = focusZone.value === "sidebar" && sidebarIndex.value === UPDATE_INDEX
+
+    return (
+        <div class="px-5 pb-3 shrink-0">
+            <button
+                type="button"
+                onClick={openUpdateModal}
+                aria-label={`Update available: v${update.version}`}
+                title={!expanded ? `Update available: v${update.version}` : undefined}
+                data-focused={focused ? "true" : undefined}
+                data-testid="sidebar-update-warning"
+                class="group relative flex items-center gap-4 h-12 text-left rounded-[14px] outline-none cursor-pointer"
+            >
+                <span
+                    aria-hidden="true"
+                    class={cn(
+                        "w-12 h-12 rounded-[14px] relative flex items-center justify-center shrink-0 transition-[transform,background-color,color] duration-[170ms] ease-[var(--ease-tv)]",
+                        focused
+                            ? "bg-warn text-[#0b0e14] scale-[1.07] shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
+                            : "bg-warn/12 text-warn group-hover:bg-warn/20 scale-100",
+                    )}
+                >
+                    <AlertTriangle size={20} strokeWidth={2} aria-hidden="true" class="shrink-0" />
+                    {!expanded && (
+                        <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-warn" />
+                    )}
+                </span>
+                <span
+                    aria-hidden={!expanded}
+                    class={cn(
+                        "font-display text-[15px] tracking-[-0.01em] whitespace-nowrap transition-[transform,opacity,color] duration-[200ms] ease-[var(--ease-tv)] flex items-center gap-2.5",
+                        expanded
+                            ? "opacity-100 translate-x-0"
+                            : "opacity-0 -translate-x-2.5 pointer-events-none",
+                        focused
+                            ? "font-semibold text-white"
+                            : "font-medium text-warn/90 group-hover:text-warn",
+                    )}
+                >
+                    <span>Update available</span>
+                    <span class="text-[11px] font-semibold tabular-nums px-2 py-0.5 rounded-full bg-warn/15 text-warn">
+                        v{update.version}
+                    </span>
+                </span>
+            </button>
+        </div>
+    )
+}
+
 function SidebarHeader({ expanded, logo }: { expanded: boolean; logo: string }): JSX.Element {
     return (
         <div class="pt-8 px-6 flex items-center gap-3.5 shrink-0">
@@ -131,6 +184,7 @@ export function Sidebar() {
     const theme = activeThemeMeta.value
     const hardware = player.hardware()
     const engineLabel = hardware ? "AVPlay" : "Web"
+    const update = availableUpdate.value
 
     return (
         <aside
@@ -182,6 +236,8 @@ export function Sidebar() {
                         />
                     ))}
                 </nav>
+
+                {update && <UpdateWarningRow update={update} expanded={expanded} />}
 
                 <div class="pb-7 px-6 flex items-center gap-3 shrink-0">
                     <span

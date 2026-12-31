@@ -1,6 +1,7 @@
 import { computed, signal } from "@preact/signals"
 import { activeRoute, NAV_ITEMS, navigate, type RouteId } from "./routes"
 import { REMOTE_KEYS } from "./tizen"
+import { availableUpdate, openUpdateModal } from "./updates"
 
 export type FocusZone = "sidebar" | "content" | "modal"
 
@@ -135,12 +136,19 @@ export function handleRemoteKey(event: KeyboardEvent): void {
     }
 
     if (zone === "sidebar") {
+        const hasUpdate = availableUpdate.value !== null
+        const updateIndex = NAV_ITEMS.length
+        const last = hasUpdate ? updateIndex : NAV_ITEMS.length - 1
         if (dir === "up" || dir === "down") {
-            const last = NAV_ITEMS.length - 1
             const step = dir === "up" ? -1 : 1
             sidebarIndex.value = Math.min(last, Math.max(0, sidebarIndex.value + step))
         } else if (dir === "select") {
-            focusContent(NAV_ITEMS[sidebarIndex.value].id)
+            if (hasUpdate && sidebarIndex.value === updateIndex) {
+                openUpdateModal()
+            } else {
+                const item = NAV_ITEMS[sidebarIndex.value]
+                if (item) focusContent(item.id)
+            }
         } else if (dir === "right") {
             syncSidebarToRoute(activeRoute.value)
             focusContent()
