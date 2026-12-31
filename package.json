@@ -16,6 +16,7 @@
     "build:web": "pnpm --filter @vexontv/web build",
     "deploy:web": "pnpm --filter @vexontv/web run deploy",
     "build:wgt": "pnpm build:tv && python3 tools/build-wgt.py",
+    "sim:tv": "node tools/sim-tv.mjs",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint apps/*/src packages/*/src tools/*.{js,mjs}",
     "format": "prettier --write .",
