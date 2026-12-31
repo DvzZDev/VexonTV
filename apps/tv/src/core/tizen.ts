@@ -46,9 +46,15 @@ type TizenApplication = {
     getCurrentApplication?: () => { exit?: () => void }
 }
 
+type TizenAudioControl = {
+    getVolume?: () => number
+    setVolume?: (volume: number) => void
+}
+
 type TizenGlobal = {
     tvinputdevice?: TizenInputDevice
     application?: TizenApplication
+    tvaudiocontrol?: TizenAudioControl
 }
 
 function getTizen(): TizenGlobal | undefined {
@@ -119,4 +125,104 @@ export function writeStorage<T>(key: string, value: T): void {
     } catch {
         // ignore
     }
+}
+
+const PREV_VOLUME_KEY = "vexontv.prevVolume"
+let savedHardwareVolume: number | null = null
+let audioLifecycleBound = false
+
+function getAudioControl(): TizenAudioControl | null {
+    const audio = getTizen()?.tvaudiocontrol
+    if (!audio || typeof audio.getVolume !== "function" || typeof audio.setVolume !== "function") {
+        return null
+    }
+    return audio
+}
+
+function clearSavedVolume(): void {
+    savedHardwareVolume = null
+    try {
+        localStorage.removeItem(PREV_VOLUME_KEY)
+    } catch {
+        // ignore
+    }
+}
+
+function readSavedVolume(): number | null {
+    if (savedHardwareVolume !== null) return savedHardwareVolume
+    const stored = readStorage<number | null>(PREV_VOLUME_KEY, null)
+    if (typeof stored === "number" && Number.isFinite(stored) && stored > 0) {
+        return Math.min(100, Math.round(stored))
+    }
+    return null
+}
+
+function bindAudioRestoreLifecycle(): void {
+    if (audioLifecycleBound || typeof window === "undefined" || typeof document === "undefined") {
+        return
+    }
+    audioLifecycleBound = true
+    const restore = () => restorePreviewAudio()
+    window.addEventListener("pagehide", restore)
+    window.addEventListener("beforeunload", restore)
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) restorePreviewAudio()
+    })
+}
+
+// Drop volume to 0 instead of calling setMute(true) so Samsung TVs do not pop up the Mute OSD icon.
+export function silencePreviewAudio(): void {
+    if (typeof document !== "undefined") {
+        const videoEl = document.getElementById("videoPlayer") as HTMLVideoElement | null
+        if (videoEl) videoEl.muted = true
+    }
+
+    const audio = getAudioControl()
+    if (!audio) return
+    bindAudioRestoreLifecycle()
+
+    try {
+        const current = audio.getVolume?.()
+        if (typeof current === "number" && Number.isFinite(current) && current > 0) {
+            const clamped = Math.min(100, Math.round(current))
+            savedHardwareVolume = clamped
+            writeStorage(PREV_VOLUME_KEY, clamped)
+            audio.setVolume?.(0)
+        }
+    } catch {
+        // ignore: TV may deny volume.set privilege or lack audio control
+    }
+}
+
+export function restorePreviewAudio(): void {
+    if (typeof document !== "undefined") {
+        const videoEl = document.getElementById("videoPlayer") as HTMLVideoElement | null
+        if (videoEl && videoEl.muted) videoEl.muted = false
+    }
+
+    const prev = readSavedVolume()
+    if (prev === null) return
+
+    const audio = getAudioControl()
+    if (!audio) {
+        clearSavedVolume()
+        return
+    }
+
+    try {
+        const current = audio.getVolume?.()
+        // Only restore if volume is still 0 so manual remote changes are never overwritten.
+        if (current === 0) {
+            audio.setVolume?.(prev)
+        }
+    } catch {
+        // ignore
+    } finally {
+        clearSavedVolume()
+    }
+}
+
+export function recoverSavedVolume(): void {
+    if (readSavedVolume() === null) return
+    restorePreviewAudio()
 }

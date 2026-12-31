@@ -8,6 +8,7 @@
 	<feature name="http://tizen.org/feature/screen.size.normal.1080.1920" />
 	<tizen:privilege name="http://tizen.org/privilege/internet" />
 	<tizen:privilege name="http://tizen.org/privilege/tv.inputdevice" />
+	<tizen:privilege name="http://tizen.org/privilege/volume.set" />
 	<access origin="*" subdomains="true" />
 	<tizen:allow-navigation>*</tizen:allow-navigation>
 	<tizen:profile name="tv-samsung" />

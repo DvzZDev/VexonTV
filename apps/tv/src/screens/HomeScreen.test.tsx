@@ -2,7 +2,14 @@ import { cleanup, fireEvent, render } from "@testing-library/preact"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { focusZone } from "../core/focus"
 import { recordRecent, resetLibraryState, toggleFavorite } from "../core/library"
-import { playingItem, resetPlaybackState } from "../core/playback"
+import {
+    playingItem,
+    previewActive,
+    previewItem,
+    previewMuted,
+    resetPlaybackState,
+} from "../core/playback"
+import { player } from "../core/player"
 import { activeRoute } from "../core/routes"
 import { activeSourceId, resetSourcesState, sources, sourceStatus } from "../core/sources"
 import { HomeScreen } from "./HomeScreen"
@@ -11,6 +18,8 @@ vi.mock("../core/player", () => ({
     player: {
         play: vi.fn(),
         stop: vi.fn(),
+        setRect: vi.fn(),
+        clearRect: vi.fn(),
         setDisplayMethod: vi.fn(),
         hardware: vi.fn(() => false),
     },
@@ -49,7 +58,7 @@ describe("HomeScreen", () => {
         expect(activeRoute.value).toBe("sources")
     })
 
-    it("renders continue watching, cross-source favorites, recents, and all sources", () => {
+    it("renders hero preview, compact favorites, recents, and all sources", () => {
         sources.value = [
             { id: "s1", name: "Main IPTV", kind: "m3u", source: "url" },
             { id: "s2", name: "Backup Portal", kind: "xtream", source: "portal" },
@@ -69,15 +78,41 @@ describe("HomeScreen", () => {
 
         const { getByText, getAllByText } = render(<HomeScreen />)
 
-        expect(getByText("Continue watching · Main IPTV")).not.toBeNull()
+        expect(getByText("Home")).not.toBeNull()
+        expect(getByText("Favorites · Live now")).not.toBeNull()
         expect(getAllByText("La 1 HD").length).toBeGreaterThanOrEqual(1)
-        expect(getByText("DAZN 1")).not.toBeNull()
+        expect(getAllByText("DAZN 1").length).toBeGreaterThanOrEqual(1)
         expect(getByText("BBC News")).not.toBeNull()
-        expect(getByText("Backup Portal")).not.toBeNull()
+        expect(getAllByText("Backup Portal").length).toBeGreaterThanOrEqual(1)
+        expect(getByText("· 120 ch")).not.toBeNull()
 
-        fireEvent.click(getByText("DAZN 1"))
+        fireEvent.click(getAllByText("DAZN 1")[0])
         expect(playingItem.value?.sourceId).toBe("s2")
         expect(playingItem.value?.channel.name).toBe("DAZN 1")
+    })
+
+    it("starts muted live preview for the spotlight channel and restores audio on toggle/unmount", async () => {
+        sources.value = [{ id: "s1", name: "Main IPTV", kind: "m3u", source: "url" }]
+        activeSourceId.value = "s1"
+        const last = { name: "La 1 HD", group: "General", logo: "", url: "http://a/la1.ts" }
+        recordRecent("s1", last)
+
+        const { getByLabelText, unmount } = render(<HomeScreen />)
+        await Promise.resolve()
+
+        expect(previewActive.value).toBe(true)
+        expect(previewMuted.value).toBe(true)
+        expect(previewItem.value?.channel.name).toBe("La 1 HD")
+        expect(player.play).toHaveBeenCalledWith("http://a/la1.ts")
+
+        fireEvent.click(getByLabelText("Unmute preview"))
+        expect(previewMuted.value).toBe(false)
+
+        vi.mocked(player.stop).mockClear()
+        unmount()
+        expect(previewActive.value).toBe(false)
+        expect(previewMuted.value).toBe(false)
+        expect(player.stop).toHaveBeenCalled()
     })
 
     it("shows an empty Favorites row with a shortcut to Live TV when no favorites exist", () => {

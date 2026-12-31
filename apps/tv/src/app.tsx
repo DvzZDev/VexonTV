@@ -20,11 +20,13 @@ import {
     handlePlayStarted,
     isPlayerOpen,
     playChannel,
+    previewActive,
     stopDevPlayback,
 } from "./core/playback"
 import { player } from "./core/player"
 import { activeRoute, navigate } from "./core/routes"
 import { initSources, sources } from "./core/sources"
+import { recoverSavedVolume } from "./core/tizen"
 import { availableUpdate, checkForUpdate, closeUpdateModal, updateModalOpen } from "./core/updates"
 import { cn } from "./lib/cn"
 import { HomeScreen } from "./screens/HomeScreen"
@@ -40,6 +42,7 @@ export function App() {
     const [phoneSyncOpen, setPhoneSyncOpen] = useState(false)
 
     useEffect(() => {
+        recoverSavedVolume()
         initTheme()
         initLibrary()
         initSources()
@@ -88,13 +91,25 @@ export function App() {
 
     const route = activeRoute.value
     const playing = isPlayerOpen.value
+    const isHomePreviewing =
+        route === "home" && !playing && sources.value.length > 0 && previewActive.value
     const showLiveTvScrim = route === "tv" && !playing && sources.value.length > 0
+    const showHomeHardwareScrim = hardware && isHomePreviewing
     const drawerDimming = sidebarExpanded.value && !sidebarPinned.value
     const liveTvScrimImage = [
         "linear-gradient(90deg, rgba(4, 6, 10, 0.9) 0%, rgba(4, 6, 10, 0.82) 30%, rgba(4, 6, 10, 0.56) 44%, rgba(4, 6, 10, 0.16) 60%, transparent 76%)",
         "linear-gradient(180deg, rgba(4, 6, 10, 0.52) 0%, transparent 22%)",
         "linear-gradient(0deg, rgba(4, 6, 10, 0.82) 0%, rgba(4, 6, 10, 0.38) 18%, transparent 38%)",
     ].join(", ")
+    const homeHardwareScrimImage = [
+        "linear-gradient(90deg, var(--t-bg, #07090d) 0%, var(--t-bg, #07090d) 28%, rgba(7, 9, 13, 0.72) 38%, transparent 50%)",
+        "linear-gradient(0deg, var(--t-bg, #07090d) 0%, var(--t-bg, #07090d) 40%, rgba(7, 9, 13, 0.6) 49%, transparent 60%)",
+        "linear-gradient(180deg, rgba(7, 9, 13, 0.42) 0%, transparent 16%)",
+    ].join(", ")
+
+    useEffect(() => {
+        document.body.dataset.route = route
+    }, [route])
 
     return (
         <div class="relative h-screen w-screen overflow-hidden bg-transparent text-text">
@@ -126,6 +141,14 @@ export function App() {
                         aria-hidden="true"
                         class="pointer-events-none fixed inset-0 z-0"
                         style={{ backgroundImage: liveTvScrimImage }}
+                    />
+                )}
+                {showHomeHardwareScrim && (
+                    <div
+                        id="homeScrim"
+                        aria-hidden="true"
+                        class="pointer-events-none fixed inset-0 z-0"
+                        style={{ backgroundImage: homeHardwareScrimImage }}
                     />
                 )}
                 <Sidebar />

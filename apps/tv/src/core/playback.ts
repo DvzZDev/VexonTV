@@ -6,6 +6,7 @@ import { channelKey, recordRecent, syncDisplayMethod } from "./library"
 import { player } from "./player"
 import { activeRoute } from "./routes"
 import { channelsBySource, sources } from "./sources"
+import { restorePreviewAudio, silencePreviewAudio } from "./tizen"
 
 export type PlayStatus = "idle" | "opening" | "playing" | "error"
 
@@ -17,6 +18,7 @@ export interface PlayableItem {
 export const previewItem = signal<PlayableItem | null>(null)
 export const previewPrograms = signal<Program[]>([])
 export const previewActive = signal<boolean>(false)
+export const previewMuted = signal<boolean>(false)
 export const previewStatus = signal<PlayStatus>("idle")
 export const previewError = signal<string | null>(null)
 export const previewStageLeft = signal<number>(0)
@@ -162,17 +164,27 @@ function startPlayingEpg(url: string): void {
     epgTimer = setInterval(() => fetchPlayingEpg(url, seq), EPG_REFRESH_MS)
 }
 
-function unmuteVideoIfNeeded(): void {
-    if (typeof document === "undefined") return
-    const videoEl = document.getElementById("videoPlayer") as HTMLVideoElement | null
-    if (videoEl && videoEl.muted) {
-        videoEl.muted = false
+function syncPreviewAudio(): void {
+    if (previewMuted.value && playingItem.value === null) {
+        silencePreviewAudio()
+    } else {
+        restorePreviewAudio()
+    }
+}
+
+export function setPreviewMuted(muted: boolean): void {
+    previewMuted.value = muted
+    if (muted && previewActive.value && playingItem.value === null) {
+        silencePreviewAudio()
+    } else {
+        restorePreviewAudio()
     }
 }
 
 function startStream(item: PlayableItem, token: number, previewRect?: PlayerRect | null): void {
     clearEpgTimer()
     stopDevPlayback()
+    syncPreviewAudio()
     activeResolvedUrl = null
     const source = sources.value.find((s) => s.id === item.sourceId)
     const resolve =
@@ -245,15 +257,18 @@ export function startPreview(
     channel: Channel,
     queue?: PlayableItem[],
     rect?: PlayerRect | null,
+    muted = false,
 ): void {
     if (playingItem.value !== null) return
     setPreview(sourceId, channel, queue)
     lastPreviewRect = rect ?? lastPreviewRect
     previewReconnectUsed = false
     previewActive.value = true
+    previewMuted.value = muted
     previewStatus.value = "opening"
     previewError.value = null
     document.body.classList.add("previewing")
+    syncPreviewAudio()
 
     const token = ++streamToken
     startStream({ sourceId, channel }, token, lastPreviewRect ?? null)
@@ -270,6 +285,7 @@ export function updatePreviewRect(rect: PlayerRect | null): void {
 export function stopPreview(clearItem = false): void {
     if (playingItem.value !== null) {
         previewActive.value = false
+        previewMuted.value = false
         previewStatus.value = "idle"
         previewError.value = null
         document.body.classList.remove("previewing")
@@ -286,11 +302,13 @@ export function stopPreview(clearItem = false): void {
     lastPreviewRect = null
     savedPreviewCss = null
     previewActive.value = false
+    previewMuted.value = false
     previewStatus.value = "idle"
     previewError.value = null
     previewStageLeft.value = 0
     document.body.classList.remove("previewing")
     clearPreviewCssRect()
+    restorePreviewAudio()
     if (clearItem) {
         previewItem.value = null
         previewPrograms.value = []
@@ -331,6 +349,7 @@ export function playChannel(sourceId: string, channel: Channel, queue?: Playable
     if (canPromotePreview) {
         const promotedStatus = previewStatus.value === "playing" ? "playing" : "opening"
         previewActive.value = false
+        previewMuted.value = false
         previewStatus.value = "idle"
         previewError.value = null
         playStatus.value = promotedStatus
@@ -340,7 +359,7 @@ export function playChannel(sourceId: string, channel: Channel, queue?: Playable
         document.body.classList.add("playing")
         snapshotPreviewCssRect()
         clearPreviewCssRect()
-        unmuteVideoIfNeeded()
+        restorePreviewAudio()
         player.clearRect?.()
         if (player.hardware()) {
             player.setRect?.()
@@ -352,9 +371,11 @@ export function playChannel(sourceId: string, channel: Channel, queue?: Playable
     }
 
     previewActive.value = false
+    previewMuted.value = false
     previewStatus.value = "idle"
     previewError.value = null
     previewStageLeft.value = 0
+    restorePreviewAudio()
     if (activeRoute.value === "tv") {
         snapshotPreviewCssRect()
     } else {
@@ -550,6 +571,7 @@ export function resetPlaybackState(): void {
     previewItem.value = null
     previewPrograms.value = []
     previewActive.value = false
+    previewMuted.value = false
     previewStatus.value = "idle"
     previewError.value = null
     previewStageLeft.value = 0
@@ -562,6 +584,7 @@ export function resetPlaybackState(): void {
     nowProgram.value = null
     nextProgram.value = null
     stopDevPlayback()
+    restorePreviewAudio()
     clearPreviewCssRect()
     document.body.classList.remove("previewing")
     document.body.classList.remove("playing")

@@ -45,6 +45,13 @@ interface TizenApplicationManager {
     getCurrentApplication(): TizenApplication
 }
 
+interface TvAudioControl {
+    getVolume(): number
+    setVolume(volume: number): void
+    isMute(): boolean
+    setMute(mute: boolean): void
+}
+
 interface WebApis {
     avplay: AvPlay
 }
@@ -54,4 +61,5 @@ declare const webapis: WebApis
 declare const tizen: {
     tvinputdevice: TvInputDevice
     application: TizenApplicationManager
+    tvaudiocontrol?: TvAudioControl
 }
