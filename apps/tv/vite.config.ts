@@ -127,7 +127,8 @@ function devStreamProxy(): Plugin {
                                 // keep content-type result
                             }
                         }
-                        if (isHls && upstream.ok && !isHead) {
+                        const isRaw = reqUrl.searchParams.get("raw") === "1"
+                        if (isHls && upstream.ok && !isHead && !isRaw) {
                             const playlist = await upstream.text()
                             const rewritten = rewriteM3u8(
                                 playlist,
@@ -163,6 +164,7 @@ function devStreamProxy(): Plugin {
                         const canSniffHls =
                             upstream.ok &&
                             !isHls &&
+                            !isRaw &&
                             (contentType === "" ||
                                 /text\/plain|application\/octet-stream/i.test(contentType))
                         let firstChunk: Uint8Array | null = null

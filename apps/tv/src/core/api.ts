@@ -7,6 +7,7 @@ import {
     parsePortal,
     parseXtreamUrl,
 } from "@vexontv/shared"
+import { devProxyUrl } from "./devPlayer"
 
 export { hostOf, originOf, parseAuto, parseLiveUrl, parsePortal, parseXtreamUrl }
 
@@ -211,11 +212,19 @@ function withStreamTimeout<T>(
     })
 }
 
+function fetchPlaylistUrl(rawUrl: string): string {
+    if (import.meta.env.DEV && import.meta.env.MODE !== "test" && /^https?:\/\//i.test(rawUrl)) {
+        return `${devProxyUrl(rawUrl)}&raw=1`
+    }
+    return rawUrl
+}
+
 function loadM3uUrl(url: string, onProgress?: (p: LoadProgress) => void): Promise<Channel[]> {
     if (onProgress) onProgress({ label: "Connecting" })
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null
     const init = controller ? { signal: controller.signal } : undefined
-    return withTimeout(fetch(url, init), "The playlist is not responding").then((res) => {
+    const target = fetchPlaylistUrl(url)
+    return withTimeout(fetch(target, init), "The playlist is not responding").then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
 
         const canStream = Boolean(
