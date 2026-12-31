@@ -138,7 +138,11 @@ function fetchJson<T = unknown>(url: string, headers?: Record<string, string>): 
     })
 }
 
-function readStream(res: Response, onProgress?: (p: LoadProgress) => void): Promise<Channel[]> {
+function readStream(
+    res: Response,
+    onProgress?: (p: LoadProgress) => void,
+    onActivity?: () => void,
+): Promise<Channel[]> {
     const reader = res.body!.getReader()
     const decoder = new TextDecoder()
     const channels: Channel[] = []
@@ -149,6 +153,7 @@ function readStream(res: Response, onProgress?: (p: LoadProgress) => void): Prom
 
     function step(): Promise<Channel[]> {
         return reader.read().then((result) => {
+            if (onActivity) onActivity()
             if (result.done) {
                 if (tail) feed(tail)
                 return channels
@@ -164,9 +169,53 @@ function readStream(res: Response, onProgress?: (p: LoadProgress) => void): Prom
     return step()
 }
 
+function withStreamTimeout<T>(
+    run: (onActivity: () => void) => Promise<T>,
+    onTimeout: () => void,
+): Promise<T> {
+    return new Promise((resolve, reject) => {
+        let settled = false
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const clearTimer = () => {
+            if (timer !== undefined) {
+                clearTimeout(timer)
+                timer = undefined
+            }
+        }
+        const finish = (callback: () => void) => {
+            if (settled) return
+            settled = true
+            clearTimer()
+            callback()
+        }
+        const arm = () => {
+            clearTimer()
+            timer = setTimeout(() => {
+                finish(() => {
+                    onTimeout()
+                    reject(new Error("The playlist is not responding"))
+                })
+            }, TIMEOUT_MS)
+        }
+        arm()
+        run(arm).then(
+            (value) =>
+                finish(() => {
+                    resolve(value)
+                }),
+            (error) =>
+                finish(() => {
+                    reject(error)
+                }),
+        )
+    })
+}
+
 function loadM3uUrl(url: string, onProgress?: (p: LoadProgress) => void): Promise<Channel[]> {
     if (onProgress) onProgress({ label: "Connecting" })
-    return withTimeout(fetch(url), "The playlist is not responding").then((res) => {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null
+    const init = controller ? { signal: controller.signal } : undefined
+    return withTimeout(fetch(url, init), "The playlist is not responding").then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
 
         const canStream = Boolean(
@@ -174,9 +223,17 @@ function loadM3uUrl(url: string, onProgress?: (p: LoadProgress) => void): Promis
             typeof res.body.getReader === "function" &&
             typeof TextDecoder !== "undefined",
         )
-        if (canStream) return readStream(res, onProgress)
+        if (canStream) {
+            return withStreamTimeout(
+                (onActivity) => readStream(res, onProgress, onActivity),
+                () => controller?.abort(),
+            )
+        }
 
-        return res.text().then(parseM3u)
+        return withStreamTimeout(
+            () => res.text(),
+            () => controller?.abort(),
+        ).then(parseM3u)
     })
 }
 

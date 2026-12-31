@@ -15,6 +15,7 @@ import {
     ensureSyncSession,
     safeGo,
     sendManualSource,
+    sessionError,
     sessionItems,
     sessionLive,
 } from "../lib/syncSession"
@@ -61,9 +62,12 @@ export default function SyncAddView({ code: rawCode }: { code: string }) {
         let active = true
         void ensureSyncSession(code).then((state) => {
             if (!active) return
-            if (state === "expired") {
+            if (state === "closed" || state === "expired") {
                 safeGo(`/sync/${encodeURIComponent(code)}`, { history: "replace" })
                 return
+            }
+            if (state === "error") {
+                setError(sessionError.value || "Could not connect to your TV. Try again.")
             }
             setReady(true)
         })
@@ -261,8 +265,8 @@ export default function SyncAddView({ code: rawCode }: { code: string }) {
                 </h1>
                 {!isLive && (
                     <p class="mt-1.5 text-[14px] leading-relaxed text-muted">
-                        Scan the TV code with your camera next time to edit or remove existing
-                        playlists.
+                        Code-only mode: send one playlist to your TV. Scan the TV code with your
+                        camera next time to edit or remove existing playlists.
                     </p>
                 )}
             </div>
@@ -499,7 +503,7 @@ export default function SyncAddView({ code: rawCode }: { code: string }) {
                 <button
                     type="submit"
                     form="sync-add-form"
-                    disabled={sending || !hasInput()}
+                    disabled={sending || sent || !hasInput()}
                     class="pressable inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-accent px-5 text-[16px] font-semibold text-accent-ink hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-35"
                 >
                     {sending && <Loader2 size={18} class="animate-spin" aria-hidden="true" />}

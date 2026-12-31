@@ -89,11 +89,15 @@ export function SourcesScreen({
     const live = useLivePairSession({ enabled: !isModalOpen && (count === 0 || phoneActive) })
 
     useEffect(() => {
+        if (isModalOpen || !live.session) {
+            setPhoneActive(false)
+            return
+        }
         if (live.phase === "connected") setPhoneActive(true)
-        else if (live.phase === "expired" || live.phase === "error" || isModalOpen) {
+        else if (live.phase === "expired" || live.phase === "error") {
             setPhoneActive(false)
         }
-    }, [live.phase, isModalOpen])
+    }, [live.phase, live.session, isModalOpen])
 
     useEffect(() => {
         const next = normalizePos(pos, count)

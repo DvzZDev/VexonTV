@@ -1,4 +1,3 @@
-import { renderSVG } from "uqr"
 import {
     buildSyncUrl,
     decryptAnySyncPayload,
@@ -23,7 +22,6 @@ export type QrPairSession = {
     pollToken: string
     expiresAt: number
     url: string
-    qrSvg: string
     key: Uint8Array
     apiBaseUrl: string
     rev: number
@@ -116,8 +114,16 @@ export async function createQrPairSession(options?: {
     if (typeof data.pollToken !== "string" || data.pollToken.trim() === "") {
         throw new Error("Invalid pair session token")
     }
-    const expiresAt = data.expiresAt
-    if (typeof expiresAt !== "number" || !Number.isFinite(expiresAt)) {
+    let expiresAt: number
+    if (
+        typeof data.expiresInMs === "number" &&
+        Number.isFinite(data.expiresInMs) &&
+        data.expiresInMs >= 0
+    ) {
+        expiresAt = Date.now() + Math.max(0, data.expiresInMs)
+    } else if (typeof data.expiresAt === "number" && Number.isFinite(data.expiresAt)) {
+        expiresAt = data.expiresAt
+    } else {
         throw new Error("Invalid pair session expiry")
     }
     const rev = data.rev === undefined ? 0 : data.rev
@@ -131,7 +137,6 @@ export async function createQrPairSession(options?: {
         pollToken: data.pollToken,
         expiresAt,
         url,
-        qrSvg: renderSVG(url, { ecc: "M", border: 2 }),
         key,
         apiBaseUrl,
         rev,

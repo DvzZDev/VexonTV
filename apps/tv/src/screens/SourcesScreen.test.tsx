@@ -41,7 +41,6 @@ const QR_SESSION: QrPairSession = {
     pollToken: "poll-token",
     expiresAt: Date.now() + 90_000,
     url: "https://vexontv.app/sync/ABC234#k=test-key",
-    qrSvg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
     key: new Uint8Array(32),
     apiBaseUrl: "https://vexontv.app",
     rev: 0,

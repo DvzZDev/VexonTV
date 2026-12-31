@@ -4,6 +4,7 @@ import {
     formatPairCode,
     isValidPairCode,
     normalizePairCode,
+    PAIR_CODE_ALPHABET,
     PAIR_CODE_LENGTH,
     type PairStatusResponse,
 } from "@vexontv/shared"
@@ -73,12 +74,11 @@ export default function SyncCodeEntry() {
                             enterKeyHint="go"
                             disabled={connecting}
                             onInput={(event) => {
-                                setCode(
-                                    normalizePairCode(event.currentTarget.value).slice(
-                                        0,
-                                        PAIR_CODE_LENGTH,
-                                    ),
-                                )
+                                const filtered = normalizePairCode(event.currentTarget.value)
+                                    .split("")
+                                    .filter((char) => PAIR_CODE_ALPHABET.includes(char))
+                                    .join("")
+                                setCode(filtered.slice(0, PAIR_CODE_LENGTH))
                                 setError(null)
                             }}
                         />

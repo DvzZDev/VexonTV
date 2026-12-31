@@ -11,9 +11,12 @@ import {
     createQrPairSession,
     pollQrPairSession,
     type QrPairSession,
+    type QrPollResult,
 } from "../core/sync"
 
 const POLL_INTERVAL_MS = 1800
+const POLL_BACKOFF_MAX_MS = 15_000
+const MAX_CONSECUTIVE_POLL_FAILURES = 5
 const MAX_RECENT_CHANGES = 3
 
 export type LivePairPhase = "loading" | "waiting" | "connected" | "expired" | "error"
@@ -71,7 +74,15 @@ export function useLivePairSession(options?: { enabled?: boolean }): LivePairSes
     }, [])
 
     useEffect(() => {
-        if (!enabled) return
+        if (!enabled) {
+            setSession(null)
+            setPhase("loading")
+            setError(null)
+            setRemainingMs(0)
+            setRecentChanges([])
+            setSyncingCount(0)
+            return
+        }
         const controller = new AbortController()
         const isCancelled = () => controller.signal.aborted
         let activeSession: QrPairSession | null = null
@@ -106,8 +117,13 @@ export function useLivePairSession(options?: { enabled?: boolean }): LivePairSes
             })()
         }
 
+        const initialSnapshot = buildSyncSnapshot(0)
+        const syncedScopeIds = new Set(initialSnapshot.sources.map((source) => source.id))
+
         const applyV2 = (payload: SyncStateV2): void => {
-            const { changes, toLoadIds } = applySyncedSources(payload.sources)
+            const { changes, toLoadIds } = applySyncedSources(payload.sources, syncedScopeIds)
+            for (const item of payload.sources) syncedScopeIds.add(item.id)
+            for (const id of toLoadIds) syncedScopeIds.add(id)
             appendChanges(changes)
             if (toLoadIds.length === 0) return
             setSyncingCount((count) => count + toLoadIds.length)
@@ -115,17 +131,21 @@ export function useLivePairSession(options?: { enabled?: boolean }): LivePairSes
         }
 
         const applyV1 = async (payload: SyncPayloadV1): Promise<void> => {
-            for (const draft of payload.sources) {
+            const addedChanges: string[] = []
+            // addSource prepends, so save in reverse to preserve the phone's source order.
+            for (const draft of [...payload.sources].reverse()) {
                 if (isCancelled()) return
                 try {
-                    const saved = await testAndSaveSource(draft)
+                    const saved = await testAndSaveSource(draft, undefined, isCancelled)
                     if (isCancelled()) return
+                    if (saved) syncedScopeIds.add(saved.id)
                     const name = saved?.name || draft.name || "Playlist"
-                    appendChanges([`Added '${name}'`])
+                    addedChanges.unshift(`Added '${name}'`)
                 } catch {
                     // keep polling even if one manual source fails to load
                 }
             }
+            appendChanges(addedChanges)
         }
 
         const markExpired = (): void => {
@@ -140,7 +160,7 @@ export function useLivePairSession(options?: { enabled?: boolean }): LivePairSes
             try {
                 const created = await createQrPairSession({
                     signal: controller.signal,
-                    snapshot: buildSyncSnapshot(0),
+                    snapshot: initialSnapshot,
                 })
                 if (isCancelled()) {
                     void closeQrPairSession(created)
@@ -165,13 +185,32 @@ export function useLivePairSession(options?: { enabled?: boolean }): LivePairSes
                     setRemainingMs(activeSession.expiresAt - current)
                 }, 1000)
 
+                let consecutiveFailures = 0
                 for (;;) {
                     if (isCancelled()) return
                     if (Date.now() >= created.expiresAt) {
                         markExpired()
                         return
                     }
-                    const result = await pollQrPairSession(created, lastRev, controller.signal)
+                    let result: QrPollResult
+                    try {
+                        result = await pollQrPairSession(created, lastRev, controller.signal)
+                    } catch (caught) {
+                        if (isCancelled() || isAbortError(caught)) return
+                        consecutiveFailures += 1
+                        if (consecutiveFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
+                            setPhase("error")
+                            setError(caught instanceof Error ? caught.message : String(caught))
+                            return
+                        }
+                        const delay = Math.min(
+                            POLL_INTERVAL_MS * 2 ** (consecutiveFailures - 1),
+                            POLL_BACKOFF_MAX_MS,
+                        )
+                        await waitForPoll(delay, controller.signal)
+                        continue
+                    }
+                    consecutiveFailures = 0
                     if (isCancelled()) return
                     if (result.status === "expired") {
                         markExpired()

@@ -30,6 +30,8 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
     const [xtreamPass, setXtreamPass] = useState("")
     const [stalkerUrl, setStalkerUrl] = useState("")
     const [stalkerMac, setStalkerMac] = useState("")
+    const [saving, setSaving] = useState(false)
+    const [removing, setRemoving] = useState(false)
     const [error, setError] = useState<string | null>(null)
 
     useEffect(() => {
@@ -87,9 +89,9 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
         item.textOmitted ||
         (item.kind === "m3u" && (item.source === "text" || (!item.url && item.text)))
 
-    function handleSave(event: Event): void {
+    async function handleSave(event: Event): Promise<void> {
         event.preventDefault()
-        if (!item) return
+        if (!item || saving || removing) return
         const trimmedName = name.trim()
 
         try {
@@ -168,18 +170,28 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
                 })
             }
 
-            updateSourceLive(updated)
+            setSaving(true)
+            await updateSourceLive(updated)
             safeGo(`/sync/${encodeURIComponent(code)}`)
         } catch (caught) {
             setError(caught instanceof Error ? caught.message : "Check the details and try again.")
+        } finally {
+            setSaving(false)
         }
     }
 
-    function handleRemove(): void {
-        if (!item) return
-        removeSourceLive(item.id)
-        safeGo(`/sync/${encodeURIComponent(code)}`)
+    async function handleRemove(): Promise<void> {
+        if (!item || saving || removing) return
+        setRemoving(true)
+        try {
+            await removeSourceLive(item.id)
+        } finally {
+            safeGo(`/sync/${encodeURIComponent(code)}`)
+            setRemoving(false)
+        }
     }
+
+    const busy = saving || removing
 
     return (
         <div class="flex flex-1 flex-col pb-28">
@@ -190,7 +202,12 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
                 {displayName(item)}
             </h1>
 
-            <form id="sync-edit-form" class="mt-6 space-y-5" noValidate onSubmit={handleSave}>
+            <form
+                id="sync-edit-form"
+                class="mt-6 space-y-5"
+                noValidate
+                onSubmit={(event) => void handleSave(event)}
+            >
                 <div class="ios-group">
                     <label class="block px-4 py-3">
                         <span class="block text-[12px] font-medium text-muted">Name</span>
@@ -313,10 +330,11 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
                 <div class="ios-group">
                     <button
                         type="button"
-                        onClick={handleRemove}
-                        class="flex h-12 w-full items-center justify-center px-4 text-[16px] font-medium text-red-300 transition-colors hover:bg-red-500/10 active:bg-red-500/15"
+                        onClick={() => void handleRemove()}
+                        disabled={busy}
+                        class="flex h-12 w-full items-center justify-center px-4 text-[16px] font-medium text-red-300 transition-colors hover:bg-red-500/10 active:bg-red-500/15 disabled:opacity-40"
                     >
-                        Remove from TV
+                        {removing ? "Removing…" : "Remove from TV"}
                     </button>
                 </div>
             </form>
@@ -325,9 +343,11 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
                 <button
                     type="submit"
                     form="sync-edit-form"
-                    class="pressable inline-flex h-[52px] w-full items-center justify-center rounded-2xl bg-accent px-5 text-[16px] font-semibold text-accent-ink hover:opacity-92"
+                    disabled={busy}
+                    class="pressable inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-accent px-5 text-[16px] font-semibold text-accent-ink hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                    Save
+                    {saving && <Loader2 size={18} class="animate-spin" aria-hidden="true" />}
+                    {saving ? "Saving…" : "Save"}
                 </button>
             </div>
         </div>

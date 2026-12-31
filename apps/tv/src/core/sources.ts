@@ -1,5 +1,10 @@
 import { computed, signal } from "@preact/signals"
-import { MAX_SYNC_SOURCES, type SyncSourceItem, type SyncStateV2 } from "@vexontv/shared"
+import {
+    MAX_SYNC_SOURCES,
+    normalizeSyncSourceItem,
+    type SyncSourceItem,
+    type SyncStateV2,
+} from "@vexontv/shared"
 import type { Channel, LoadProgress, Source, SourceKind } from "../types/domain"
 import { api, hostOf } from "./api"
 import { LEGACY_STORAGE_KEYS, readStorage, writeStorage } from "./tizen"
@@ -17,7 +22,11 @@ const CONNECTION_FIELDS = [
     "user",
     "pass",
     "mac",
+    "endpoint",
+    "token",
 ] as const
+const OPTIONAL_CONNECTION_FIELDS: ReadonlySet<string> = new Set(["endpoint", "token"])
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"])
 
 const SOURCE_KINDS: SourceKind[] = ["m3u", "xtream", "stalker"]
 
@@ -49,6 +58,14 @@ function validKind(kind: unknown): SourceKind {
     return SOURCE_KINDS.includes(kind as SourceKind) ? (kind as SourceKind) : "m3u"
 }
 
+function validStoredEntries(value: unknown): Array<Partial<Source>> {
+    if (!Array.isArray(value)) return []
+    return value.filter(
+        (entry: unknown): entry is Partial<Source> =>
+            typeof entry === "object" && entry !== null && !Array.isArray(entry),
+    )
+}
+
 function normalizeLegacy(record: Partial<Source>, index: number): Source {
     const kind = validKind(record.kind)
     const source = record.source || "url"
@@ -64,15 +81,15 @@ function normalizeLegacy(record: Partial<Source>, index: number): Source {
 export function initSources(): void {
     const legacyRaw = localStorage.getItem(SOURCES_KEY)
     if (legacyRaw === null) {
-        const legacy = readStorage<Array<Partial<Source>>>(LEGACY_STORAGE_KEYS.lists, [])
-        const migrated = (Array.isArray(legacy) ? legacy : []).map(normalizeLegacy)
+        const legacy = readStorage<unknown>(LEGACY_STORAGE_KEYS.lists, [])
+        const migrated = validStoredEntries(legacy).map(normalizeLegacy)
         sources.value = migrated
         writeStorage(SOURCES_KEY, migrated)
     } else {
-        const stored = readStorage<Source[]>(SOURCES_KEY, [])
-        sources.value = Array.isArray(stored)
-            ? stored.map((record, index) => normalizeLegacy(record, index))
-            : []
+        const stored = readStorage<unknown>(SOURCES_KEY, [])
+        sources.value = validStoredEntries(stored).map((record, index) =>
+            normalizeLegacy(record, index),
+        )
     }
     channelsBySource.value = {}
     sourceStatus.value = {}
@@ -228,7 +245,10 @@ function sourceFromItem(item: SyncSourceItem): Source {
     return source
 }
 
-export function applySyncedSources(items: SyncSourceItem[]): {
+export function applySyncedSources(
+    items: SyncSourceItem[],
+    syncedScopeIds?: ReadonlySet<string>,
+): {
     changes: string[]
     toLoadIds: string[]
 } {
@@ -242,11 +262,20 @@ export function applySyncedSources(items: SyncSourceItem[]): {
     const changes: string[] = []
     const toLoadIds: string[] = []
     const nextSources: Source[] = []
-    const nextChannels = { ...channelsBySource.value }
-    const nextStatus = { ...sourceStatus.value }
+    const nextChannels: Record<string, Channel[]> = Object.assign(
+        Object.create(null) as Record<string, Channel[]>,
+        channelsBySource.value,
+    )
+    const nextStatus: Record<string, SourceLoadState> = Object.assign(
+        Object.create(null) as Record<string, SourceLoadState>,
+        sourceStatus.value,
+    )
     const seen = new Set<string>()
+    const shouldRemove = (id: string): boolean =>
+        syncedScopeIds === undefined || syncedScopeIds.has(id)
 
     for (const item of items) {
+        if (FORBIDDEN_KEYS.has(item.id)) continue
         if (seen.has(item.id)) continue
         seen.add(item.id)
         const old = existing.get(item.id)
@@ -270,7 +299,10 @@ export function applySyncedSources(items: SyncSourceItem[]): {
         }
         const candidate = sourceFromItem(item)
         if (candidate.name === undefined && old.name !== undefined) candidate.name = old.name
-        const connectionChanged = CONNECTION_FIELDS.some((field) => old[field] !== candidate[field])
+        const connectionChanged = CONNECTION_FIELDS.some((field) => {
+            if (OPTIONAL_CONNECTION_FIELDS.has(field) && item[field] === undefined) return false
+            return old[field] !== candidate[field]
+        })
         if (connectionChanged) {
             nextSources.push(candidate)
             delete nextChannels[old.id]
@@ -288,6 +320,10 @@ export function applySyncedSources(items: SyncSourceItem[]): {
 
     for (const old of sources.value) {
         if (seen.has(old.id)) continue
+        if (!shouldRemove(old.id)) {
+            nextSources.push(old)
+            continue
+        }
         delete nextChannels[old.id]
         delete nextStatus[old.id]
         refreshSeq.set(old.id, (refreshSeq.get(old.id) ?? 0) + 1)
@@ -295,7 +331,9 @@ export function applySyncedSources(items: SyncSourceItem[]): {
     }
 
     const keptOldOrder = existingOrder.filter((id) => seen.has(id))
-    const keptNewOrder = nextSources.map((source) => source.id).filter((id) => existing.has(id))
+    const keptNewOrder = nextSources
+        .map((source) => source.id)
+        .filter((id) => seen.has(id) && existing.has(id))
     const reordered =
         keptOldOrder.length === keptNewOrder.length &&
         keptOldOrder.some((id, index) => keptNewOrder[index] !== id)
@@ -340,11 +378,19 @@ function snapshotItem(source: Source): SyncSourceItem {
 }
 
 export function buildSyncSnapshot(rev = 0): SyncStateV2 {
+    const snapshotSources: SyncSourceItem[] = []
+    for (const source of sources.value.slice(0, MAX_SYNC_SOURCES)) {
+        try {
+            snapshotSources.push(normalizeSyncSourceItem(snapshotItem(source)))
+        } catch {
+            // skip a corrupt/legacy local source so QR creation still succeeds
+        }
+    }
     return {
         version: 2,
         mode: "replace",
         rev,
-        sources: sources.value.slice(0, MAX_SYNC_SOURCES).map(snapshotItem),
+        sources: snapshotSources,
     }
 }
 

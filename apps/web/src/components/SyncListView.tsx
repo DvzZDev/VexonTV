@@ -1,5 +1,13 @@
 import { animate, stagger } from "motion"
-import { ArrowDown, ArrowUp, Check, ChevronRight, Loader2, Plus } from "lucide-preact"
+import {
+    AlertTriangle,
+    ArrowDown,
+    ArrowUp,
+    Check,
+    ChevronRight,
+    Loader2,
+    Plus,
+} from "lucide-preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { MAX_SYNC_SOURCES, normalizePairCode } from "@vexontv/shared"
 import {
@@ -7,9 +15,12 @@ import {
     ensureSyncSession,
     itemSubtitle,
     moveSourceLive,
+    retryLiveSync,
     safeGo,
     sessionError,
     sessionItems,
+    sessionKeyInvalid,
+    sessionLive,
     sessionStatus,
     sessionUndo,
     undoRemoveLive,
@@ -97,6 +108,40 @@ export default function SyncListView({ code: rawCode }: { code: string }) {
         )
     }
 
+    if (status === "error") {
+        const live = sessionLive.value
+        const invalidKey = sessionKeyInvalid.value
+        return (
+            <div class="flex flex-1 flex-col items-center justify-center pb-16 text-center">
+                <div class="flex h-14 w-14 items-center justify-center rounded-full bg-red-400/15 text-red-300">
+                    <AlertTriangle size={28} strokeWidth={2.25} aria-hidden="true" />
+                </div>
+                <h1 class="mt-5 text-[26px] leading-tight font-semibold tracking-[-0.025em] text-text">
+                    Can't reach your TV
+                </h1>
+                <p class="mt-2.5 max-w-[290px] text-[15px] leading-relaxed text-muted">
+                    {error || "Something went wrong. Try again."}
+                </p>
+                {live ? (
+                    <button
+                        type="button"
+                        onClick={() => void retryLiveSync()}
+                        class="pressable mt-8 inline-flex h-11 items-center justify-center rounded-xl bg-surface px-5 text-[15px] font-medium text-text hover:bg-surface-hover backdrop-blur-md"
+                    >
+                        Try again
+                    </button>
+                ) : (
+                    <a
+                        href="/sync"
+                        class="pressable mt-8 inline-flex h-11 items-center justify-center rounded-xl bg-surface px-5 text-[15px] font-medium text-text hover:bg-surface-hover backdrop-blur-md"
+                    >
+                        {invalidKey ? "Scan QR again" : "Enter a new code"}
+                    </a>
+                )}
+            </div>
+        )
+    }
+
     if (status === "expired" || status === "closed") {
         return (
             <div class="flex flex-1 flex-col items-center justify-center pb-16 text-center">
@@ -130,20 +175,14 @@ export default function SyncListView({ code: rawCode }: { code: string }) {
                         <span
                             aria-hidden="true"
                             class={`h-1.5 w-1.5 rounded-full ${
-                                status === "syncing"
-                                    ? "bg-amber-300"
-                                    : status === "error"
-                                      ? "bg-red-300"
-                                      : "bg-emerald-400"
+                                status === "syncing" ? "bg-amber-300" : "bg-emerald-400"
                             }`}
                         />
                         {status === "syncing"
                             ? "Updating TV…"
-                            : status === "error"
-                              ? "Update failed"
-                              : items.length === 0
-                                ? "Connected to your TV"
-                                : `${items.length} on your TV`}
+                            : items.length === 0
+                              ? "Connected to your TV"
+                              : `${items.length} on your TV`}
                     </p>
                 </div>
 

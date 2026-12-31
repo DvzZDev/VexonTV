@@ -54,7 +54,6 @@ function sessionWithKey(key?: Uint8Array): QrPairSession {
         pollToken: "poll-token",
         expiresAt: 1_900_000_000_000,
         url,
-        qrSvg: "<svg></svg>",
         key: sessionKey,
         apiBaseUrl: "https://sync.example",
         rev: 0,
@@ -110,7 +109,7 @@ afterEach(() => {
 })
 
 describe("createQrPairSession", () => {
-    it("POSTs /api/pair and builds the local key, QR URL, and SVG", async () => {
+    it("POSTs /api/pair and builds the local key and QR URL", async () => {
         const fetchMock = vi.fn().mockResolvedValue(
             jsonResponse({
                 code: "abc234",
@@ -152,8 +151,45 @@ describe("createQrPairSession", () => {
         expect(decodeBase64Url(keyEncoded)).toHaveLength(32)
         expect(session.url).toBe(`https://sync.example/sync/ABC234#k=${keyEncoded}`)
         expect(parseSyncHashKey(new URL(session.url).hash)).toBe(keyEncoded)
-        expect(session.qrSvg).toMatch(/^<svg /)
-        expect(session.qrSvg).toContain("<path ")
+    })
+
+    it("computes expiresAt from expiresInMs on the local clock despite server skew", async () => {
+        const nowSpy = vi.spyOn(Date, "now").mockReturnValue(5_000_000)
+        const fetchMock = vi.fn().mockResolvedValue(
+            jsonResponse({
+                code: "ABC234",
+                pollToken: "token-1",
+                expiresAt: 9_000_000_000_000,
+                expiresInMs: 600_000,
+            }),
+        )
+        vi.stubGlobal("fetch", fetchMock)
+
+        const session = await createQrPairSession({ apiBaseUrl: "https://sync.example" })
+        expect(session.expiresAt).toBe(5_600_000)
+
+        fetchMock.mockResolvedValueOnce(
+            jsonResponse({
+                code: "ABC234",
+                pollToken: "token-1",
+                expiresAt: 9_000_000_000_000,
+                expiresInMs: 0,
+            }),
+        )
+        const zero = await createQrPairSession({ apiBaseUrl: "https://sync.example" })
+        expect(zero.expiresAt).toBe(5_000_000)
+
+        fetchMock.mockResolvedValueOnce(
+            jsonResponse({
+                code: "ABC234",
+                pollToken: "token-1",
+                expiresAt: 9_000_000_000_000,
+                expiresInMs: -5,
+            }),
+        )
+        const fallback = await createQrPairSession({ apiBaseUrl: "https://sync.example" })
+        expect(fallback.expiresAt).toBe(9_000_000_000_000)
+        expect(nowSpy).toHaveBeenCalled()
     })
 
     it("encrypts the provided snapshot with the session key and sends live metadata", async () => {

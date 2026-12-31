@@ -346,6 +346,39 @@ describe("loaders", () => {
         expect(fromUrl.map((c) => c.name)).toEqual(["B"])
     })
 
+    it("times out a stalled M3U stream body read", async () => {
+        vi.useFakeTimers()
+        try {
+            const stalledReader = {
+                read: () => new Promise(() => {}),
+                cancel: () => Promise.resolve(),
+            }
+            let capturedSignal: AbortSignal | null | undefined
+            const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+                capturedSignal = init?.signal
+                return Promise.resolve({
+                    ok: true,
+                    status: 200,
+                    body: { getReader: () => stalledReader },
+                } as unknown as Response)
+            })
+            vi.stubGlobal("fetch", fetchMock)
+
+            const pending = load({
+                id: "stalled",
+                kind: "m3u",
+                source: "url",
+                url: "http://x/stalled.m3u",
+            })
+            const assertion = expect(pending).rejects.toThrow("The playlist is not responding")
+            await vi.advanceTimersByTimeAsync(60_001)
+            await assertion
+            expect(capturedSignal?.aborted).toBe(true)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
     it("exposes default api object", () => {
         expect(api.parseM3u).toBe(parseM3u)
         expect(api.load).toBe(load)

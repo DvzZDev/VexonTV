@@ -104,6 +104,38 @@ describe("initSources", () => {
         expect(sources.value[0].kind).toBe("m3u")
     })
 
+    it("skips null and non-object entries when loading legacy and stored sources", () => {
+        localStorage.setItem(
+            LEGACY_STORAGE_KEYS.lists,
+            JSON.stringify([
+                null,
+                "bad",
+                [1, 2],
+                { name: "Legacy", url: "https://example.com/legacy.m3u" },
+            ]),
+        )
+        initSources()
+        expect(sources.value).toHaveLength(1)
+        expect(sources.value[0].name).toBe("Legacy")
+
+        localStorage.setItem(
+            SOURCES_KEY,
+            JSON.stringify([
+                null,
+                42,
+                {
+                    id: "stored-1",
+                    name: "Stored",
+                    kind: "m3u",
+                    source: "url",
+                    url: "https://a.example/a.m3u",
+                },
+            ]),
+        )
+        initSources()
+        expect(sources.value.map((source) => source.id)).toEqual(["stored-1"])
+    })
+
     it("restores a stored active source id", () => {
         const stored: Source[] = [
             { id: "a", name: "A", kind: "m3u", source: "url", url: "https://a.example/a.m3u" },
@@ -455,6 +487,97 @@ describe("applySyncedSources", () => {
         expect(sources.value.map((source) => source.name)).toEqual(["A", "C", "B"])
     })
 
+    it("reloads when a synced endpoint changes", () => {
+        const source = addSource({
+            name: "Stalker",
+            kind: "stalker",
+            source: "mac",
+            origin: "https://portal.example",
+            mac: "AA:BB:CC:DD:EE:FF",
+            endpoint: "https://portal.example/portal.php",
+        })
+        channelsBySource.value = { [source.id]: [channel("one")] }
+        sourceStatus.value = { [source.id]: { status: "ready", count: 1 } }
+
+        const result = applySyncedSources([
+            {
+                id: source.id,
+                name: "Stalker",
+                kind: "stalker",
+                source: "mac",
+                origin: "https://portal.example",
+                mac: "AA:BB:CC:DD:EE:FF",
+                endpoint: "https://portal.example/server/load.php",
+            },
+        ])
+
+        expect(result.toLoadIds).toEqual([source.id])
+        expect(result.changes).toEqual(["Updated 'Stalker'"])
+        expect(sources.value[0].endpoint).toBe("https://portal.example/server/load.php")
+    })
+
+    it("preserves local sources beyond the 20-item sync scope", () => {
+        const created = Array.from({ length: 22 }, (_, index) =>
+            addSource(draft(`Source ${index + 1}`)),
+        )
+        const snapshot = buildSyncSnapshot(0)
+        expect(snapshot.sources).toHaveLength(20)
+        const syncedScopeIds = new Set(snapshot.sources.map((item) => item.id))
+        const unsynced = created.filter((source) => !syncedScopeIds.has(source.id))
+        expect(unsynced).toHaveLength(2)
+
+        const syncedItems = snapshot.sources.map((item, index) =>
+            index === 0 ? { ...item, name: "Renamed" } : item,
+        )
+        const result = applySyncedSources(syncedItems, syncedScopeIds)
+
+        expect(result.changes).toEqual(["Renamed 'Renamed'"])
+        expect(sources.value).toHaveLength(22)
+        for (const source of unsynced) {
+            expect(sources.value.some((entry) => entry.id === source.id)).toBe(true)
+        }
+        expect(sources.value.slice(-2).map((source) => source.id)).toEqual(
+            unsynced.map((source) => source.id).reverse(),
+        )
+    })
+
+    it("still removes scoped sources that are missing from the payload", () => {
+        const a = addSource(draft("A"))
+        const b = addSource(draft("B"))
+        const scope = new Set([a.id, b.id])
+
+        applySyncedSources(
+            [{ id: a.id, name: a.name, kind: a.kind, source: a.source, url: a.url }],
+            scope,
+        )
+
+        expect(sources.value.map((source) => source.id)).toEqual([a.id])
+    })
+
+    it("ignores prototype pollution keys", () => {
+        const result = applySyncedSources([
+            {
+                id: "__proto__",
+                name: "Bad",
+                kind: "m3u",
+                source: "url",
+                url: "https://evil.example/list.m3u",
+            },
+            {
+                id: "constructor",
+                name: "Bad2",
+                kind: "m3u",
+                source: "url",
+                url: "https://evil.example/list2.m3u",
+            },
+        ])
+
+        expect(result.changes).toEqual([])
+        expect(sources.value).toEqual([])
+        expect(({} as Record<string, unknown>).Bad).toBeUndefined()
+        expect(Object.prototype.hasOwnProperty.call(Object.prototype, "Bad")).toBe(false)
+    })
+
     it("removes deleted sources and moves activeSourceId to the first remaining source", () => {
         const a = addSource(draft("A"))
         const b = addSource(draft("B"))
@@ -514,5 +637,20 @@ describe("buildSyncSnapshot", () => {
             channelCount: 2,
         })
         expect(smallItem?.textOmitted).toBeUndefined()
+    })
+
+    it("skips corrupt local sources instead of throwing", () => {
+        const valid = addSource(draft("Valid"))
+        addSource({
+            name: "Broken",
+            kind: "m3u",
+            source: "url",
+            url: "not-a-url",
+        })
+
+        const snapshot = buildSyncSnapshot(1)
+
+        expect(snapshot.sources).toHaveLength(1)
+        expect(snapshot.sources[0].id).toBe(valid.id)
     })
 })
