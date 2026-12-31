@@ -10,7 +10,10 @@ export type StoredPairSession = {
     rev: number
     live: boolean
     phoneConnected: boolean
+    keyConnected?: boolean
+    writeTokenHash?: string
     snapshot?: EncryptedEnvelope
+    snapshotRev?: number
     envelope?: PairPayloadEnvelope
 }
 

@@ -2,7 +2,9 @@ import { renderSVG } from "uqr"
 import {
     buildSyncUrl,
     decryptAnySyncPayload,
+    decryptSyncPayload,
     DEFAULT_SYNC_API_URL,
+    derivePairWriteToken,
     encodeBase64Url,
     encryptSyncPayload,
     formatPairCode,
@@ -90,8 +92,11 @@ export async function createQrPairSession(options?: {
 }): Promise<QrPairSession> {
     const apiBaseUrl = resolveApiBaseUrl(options?.apiBaseUrl)
     const key = generateSyncKey()
-    const snapshot = options?.snapshot ? encryptSyncPayload(options.snapshot, key) : undefined
-    const body = { live: true, ...(snapshot ? { snapshot } : {}) }
+    const writeToken = derivePairWriteToken(key)
+    const snapshot = options?.snapshot
+        ? encryptSyncPayload(options.snapshot, key, { direction: "tv->phone", rev: 0 })
+        : undefined
+    const body = { live: true, writeToken, ...(snapshot ? { snapshot } : {}) }
     const response = await fetch(
         `${apiBaseUrl}/api/pair`,
         requestInit(
@@ -173,13 +178,42 @@ export async function pollQrPairSession(
         }
     }
     if (data.status === "ready") {
+        const resultRev = readRev(data.rev, sinceRev + 1)
         const envelope = validatePairEnvelope(data.envelope)
-        const payload: SyncPayload = envelope.encrypted
-            ? decryptAnySyncPayload(envelope, session.key)
-            : validateSyncPayload(envelope.payload)
+        let payload: SyncPayload
+        if (envelope.encrypted) {
+            let primaryError: unknown = null
+            let currentPayload: SyncPayload | null = null
+            try {
+                currentPayload = decryptAnySyncPayload(envelope, session.key, {
+                    direction: "phone->tv",
+                    rev: resultRev,
+                })
+            } catch (error) {
+                primaryError = error
+            }
+            if (currentPayload) {
+                payload = currentPayload
+            } else {
+                try {
+                    payload = decryptSyncPayload(envelope, session.key, {
+                        direction: "phone->tv",
+                    })
+                } catch {
+                    throw primaryError instanceof Error
+                        ? primaryError
+                        : new Error("Unable to decrypt sync payload: authentication failed")
+                }
+            }
+            if (payload.version === 2 && payload.rev !== resultRev) {
+                throw new Error("Sync payload revision mismatch")
+            }
+        } else {
+            payload = validateSyncPayload(envelope.payload)
+        }
         return {
             status: "ready",
-            rev: readRev(data.rev, sinceRev + 1),
+            rev: resultRev,
             phoneConnected: readPhoneConnected(data.phoneConnected, true),
             payload,
         }

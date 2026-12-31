@@ -26,6 +26,7 @@ export type {
     PairSessionResponse,
     PairStatusResponse,
     PlainEnvelope,
+    SyncHashKeyState,
     SyncPayload,
     SyncPayloadV1,
     SyncSourceItem,
@@ -46,17 +47,21 @@ export {
     PAIR_CODE_LENGTH,
     PAIR_PAYLOAD_TTL_SECONDS,
     PAIR_SESSION_TTL_SECONDS,
+    PAIR_WRITE_TOKEN_HEADER,
     parseSyncHashKey,
+    inspectSyncHashKey,
     validateAnySyncPayload,
     validatePairEnvelope,
     validateSyncPayload,
     validateSyncStateV2,
 } from "./sync"
 
+export type { SyncCryptoContext, SyncDirection } from "./crypto"
 export {
     decodeBase64Url,
     decryptAnySyncPayload,
     decryptSyncPayload,
+    derivePairWriteToken,
     encodeBase64Url,
     encryptSyncPayload,
     generateSyncKey,

@@ -9,6 +9,7 @@ export const MAX_SYNC_PAYLOAD_BYTES = 1_200_000
 export const MAX_ENCRYPTED_CIPHERTEXT_CHARS = Math.ceil(((MAX_SYNC_PAYLOAD_BYTES + 16) * 4) / 3)
 export const MAX_SYNC_SOURCES = 20
 export const DEFAULT_SYNC_API_URL = "https://vexontv.app"
+export const PAIR_WRITE_TOKEN_HEADER = "X-Pair-Token"
 
 export type SyncPayloadV1 = {
     version: 1
@@ -48,17 +49,23 @@ export type PairSessionResponse = {
     code: string
     pollToken: string
     expiresAt: number
+    expiresInMs?: number
     rev: number
 }
 
 export type PairStatusResponse = {
     status: "pending" | "connected" | "ready" | "expired"
     expiresAt?: number
+    expiresInMs?: number
     rev?: number
     live?: boolean
     snapshot?: EncryptedEnvelope
+    snapshotRev?: number
     envelope?: PairPayloadEnvelope
 }
+
+export type SyncHashKeyState =
+    { status: "absent" } | { status: "valid"; key: string } | { status: "invalid" }
 
 export type PairPollResponse =
     | { status: "pending"; rev: number; phoneConnected: boolean }
@@ -262,15 +269,21 @@ export function buildSyncUrl(baseUrl: string, code: string, keyBase64Url?: strin
     return url
 }
 
-export function parseSyncHashKey(hash: string): string | null {
+export function inspectSyncHashKey(hash: string): SyncHashKeyState {
     const raw = (hash || "").trim().replace(/^#/, "")
-    if (!raw) return null
+    if (!raw) return { status: "absent" }
     let candidate = raw
     if (raw.includes("=")) {
         const params = new URLSearchParams(raw)
-        candidate = params.get("key") ?? params.get("k") ?? ""
+        if (!params.has("key") && !params.has("k")) return { status: "absent" }
+        candidate = params.has("key") ? (params.get("key") ?? "") : (params.get("k") ?? "")
     }
     const key = candidate.trim()
-    if (!key || !BASE64URL_PATTERN.test(key)) return null
-    return key
+    if (!key || !BASE64URL_PATTERN.test(key)) return { status: "invalid" }
+    return { status: "valid", key }
+}
+
+export function parseSyncHashKey(hash: string): string | null {
+    const state = inspectSyncHashKey(hash)
+    return state.status === "valid" ? state.key : null
 }

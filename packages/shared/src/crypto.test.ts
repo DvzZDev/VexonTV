@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest"
+import { xchacha20poly1305 } from "@noble/ciphers/chacha.js"
 import {
     decodeBase64Url,
     decryptAnySyncPayload,
     decryptSyncPayload,
+    derivePairWriteToken,
     encodeBase64Url,
     encryptSyncPayload,
     generateSyncKey,
     SYNC_KEY_BYTES,
     XCHACHA_NONCE_BYTES,
 } from "./crypto"
-import type { SyncPayloadV1, SyncStateV2 } from "./sync"
+import { MAX_ENCRYPTED_CIPHERTEXT_CHARS, type SyncPayloadV1, type SyncStateV2 } from "./sync"
 
 const PAYLOAD: SyncPayloadV1 = {
     version: 1,
@@ -58,6 +60,32 @@ describe("base64url", () => {
     it("rejects malformed input", () => {
         expect(() => decodeBase64Url("not valid!")).toThrow("Invalid base64url string")
         expect(() => decodeBase64Url("a")).toThrow("Invalid base64url string")
+        expect(() => decodeBase64Url(null as never)).toThrow("Invalid base64url string")
+        expect(() => decodeBase64Url(42 as never)).toThrow("Invalid base64url string")
+    })
+
+    it("rejects padded or non-canonical input", () => {
+        expect(() => decodeBase64Url("aGVsbG8=")).toThrow("Invalid base64url string")
+        expect(() => decodeBase64Url("A=")).toThrow("Invalid base64url string")
+        expect(() => decodeBase64Url("AB")).toThrow("Invalid base64url string")
+        expect(() => decodeBase64Url("AAB")).toThrow("Invalid base64url string")
+        expect(decodeBase64Url("AA")).toEqual(new Uint8Array([0]))
+        expect(decodeBase64Url("AAA")).toEqual(new Uint8Array([0, 0]))
+    })
+})
+
+describe("derivePairWriteToken", () => {
+    it("derives a deterministic 43-character base64url token from the key", () => {
+        const key = generateSyncKey()
+        const first = derivePairWriteToken(key)
+        const second = derivePairWriteToken(key)
+        expect(first).toBe(second)
+        expect(first).toHaveLength(43)
+        expect(first).toMatch(/^[A-Za-z0-9_-]+$/)
+        expect(first).not.toContain("=")
+        expect(decodeBase64Url(first)).toHaveLength(32)
+        expect(derivePairWriteToken(generateSyncKey())).not.toBe(first)
+        expect(() => derivePairWriteToken(new Uint8Array(16))).toThrow("Sync key must be 32 bytes")
     })
 })
 
@@ -154,6 +182,74 @@ describe("sync keys and payloads", () => {
         )
     })
 
+    it("binds direction and revision as AAD and rejects reflection and replay", () => {
+        const key = generateSyncKey()
+        const state: SyncStateV2 = {
+            version: 2,
+            mode: "replace",
+            rev: 3,
+            sources: [],
+        }
+        const envelope = encryptSyncPayload(state, key, { direction: "tv->phone", rev: 3 })
+        expect(decryptAnySyncPayload(envelope, key, { direction: "tv->phone", rev: 3 })).toEqual(
+            state,
+        )
+        expect(() =>
+            decryptAnySyncPayload(envelope, key, { direction: "phone->tv", rev: 3 }),
+        ).toThrow("authentication failed")
+        expect(() =>
+            decryptAnySyncPayload(envelope, key, { direction: "tv->phone", rev: 4 }),
+        ).toThrow("authentication failed")
+        expect(() => decryptAnySyncPayload(envelope, key, { direction: "tv->phone" })).toThrow(
+            "authentication failed",
+        )
+        expect(() => encryptSyncPayload(state, key, { direction: "phone->tv", rev: 4 })).toThrow(
+            "Sync payload revision mismatch",
+        )
+        expect(
+            decryptAnySyncPayload(
+                encryptSyncPayload(state, key, { direction: "phone->tv", rev: 3 }),
+                key,
+                { direction: "phone->tv", rev: 3 },
+            ),
+        ).toEqual(state)
+    })
+
+    it("rejects a v2 payload whose embedded revision does not match the AAD context", () => {
+        const key = generateSyncKey()
+        const nonce = new Uint8Array(XCHACHA_NONCE_BYTES).fill(7)
+        const state: SyncStateV2 = { version: 2, mode: "replace", rev: 4, sources: [] }
+        const aad = new TextEncoder().encode("vexontv-sync|phone->tv|5")
+        const ciphertext = xchacha20poly1305(key, nonce, aad).encrypt(
+            new TextEncoder().encode(JSON.stringify(state)),
+        )
+        const envelope = {
+            encrypted: true as const,
+            alg: "xchacha20poly1305" as const,
+            nonce: encodeBase64Url(nonce),
+            ciphertext: encodeBase64Url(ciphertext),
+        }
+        expect(() =>
+            decryptAnySyncPayload(envelope, key, { direction: "phone->tv", rev: 5 }),
+        ).toThrow("Sync payload revision mismatch")
+    })
+
+    it("binds direction-only AAD for v1 payloads", () => {
+        const key = generateSyncKey()
+        const envelope = encryptSyncPayload(PAYLOAD, key, { direction: "phone->tv" })
+        expect(decryptSyncPayload(envelope, key, { direction: "phone->tv" })).toEqual(PAYLOAD)
+        expect(() => decryptSyncPayload(envelope, key, { direction: "tv->phone" })).toThrow(
+            "authentication failed",
+        )
+        const withRev = encryptSyncPayload(PAYLOAD, key, { direction: "phone->tv", rev: 9 })
+        expect(decryptSyncPayload(withRev, key, { direction: "phone->tv", rev: 9 })).toEqual(
+            PAYLOAD,
+        )
+        expect(() => decryptSyncPayload(withRev, key, { direction: "phone->tv" })).toThrow(
+            "authentication failed",
+        )
+    })
+
     it("rejects invalid keys and envelopes", () => {
         expect(() => encryptSyncPayload(PAYLOAD, new Uint8Array(16))).toThrow(
             "Sync key must be 32 bytes",
@@ -172,5 +268,19 @@ describe("sync keys and payloads", () => {
                 generateSyncKey(),
             ),
         ).toThrow("Invalid sync nonce length")
+        const key = generateSyncKey()
+        const envelope = encryptSyncPayload(PAYLOAD, key)
+        expect(() => decryptSyncPayload({ ...envelope, nonce: 123 as never }, key)).toThrow(
+            "Invalid sync envelope",
+        )
+        expect(() => decryptSyncPayload({ ...envelope, ciphertext: null as never }, key)).toThrow(
+            "Invalid sync envelope",
+        )
+        expect(() =>
+            decryptSyncPayload(
+                { ...envelope, ciphertext: "A".repeat(MAX_ENCRYPTED_CIPHERTEXT_CHARS + 1) },
+                key,
+            ),
+        ).toThrow("Invalid sync envelope")
     })
 })

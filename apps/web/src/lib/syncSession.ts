@@ -11,11 +11,13 @@ import type {
 import {
     decodeBase64Url,
     decryptAnySyncPayload,
+    derivePairWriteToken,
     encryptSyncPayload,
     hostOf,
+    inspectSyncHashKey,
     normalizePairCode,
     normalizeSourceDraft,
-    parseSyncHashKey,
+    PAIR_WRITE_TOKEN_HEADER,
     SYNC_KEY_BYTES,
     validateSyncPayload,
     validateSyncStateV2,
@@ -179,7 +181,18 @@ function friendlySyncError(caught: unknown, fallback: string): string {
 
 export async function ensureSyncSession(rawCode: string): Promise<"live" | "manual" | "expired"> {
     const code = normalizePairCode(rawCode)
-    const hashKey = typeof window !== "undefined" ? parseSyncHashKey(window.location.hash) : null
+    const hashState =
+        typeof window !== "undefined"
+            ? inspectSyncHashKey(window.location.hash)
+            : ({ status: "absent" } as const)
+    if (hashState.status === "invalid") {
+        sessionCode.value = code
+        sessionStatus.value = "error"
+        sessionKeyInvalid.value = true
+        sessionError.value = "This link looks broken. Scan the QR code on your TV again."
+        return "expired"
+    }
+    const hashKey = hashState.status === "valid" ? hashState.key : null
 
     // If a fresh QR key is present in the URL hash, always re-hydrate from the server
     const hasFreshHash = Boolean(hashKey)
@@ -226,9 +239,15 @@ export async function ensureSyncSession(rawCode: string): Promise<"live" | "manu
         keyStr = hashKey
     }
 
+    const writeToken = keyBytes ? derivePairWriteToken(keyBytes) : null
+
     try {
-        const response = await fetch(`/api/pair/${encodeURIComponent(code)}?connect=1`, {
-            headers: { Accept: "application/json" },
+        const connectQuery = writeToken ? "?connect=1" : ""
+        const response = await fetch(`/api/pair/${encodeURIComponent(code)}${connectQuery}`, {
+            headers: {
+                Accept: "application/json",
+                ...(writeToken ? { [PAIR_WRITE_TOKEN_HEADER]: writeToken } : {}),
+            },
         })
         const data = (await response.json().catch(() => ({}))) as PairStatusResponse & {
             error?: string
@@ -251,11 +270,18 @@ export async function ensureSyncSession(rawCode: string): Promise<"live" | "manu
             let loaded: SyncSourceItem[] = []
             currentRev = data.rev ?? 0
             if (data.snapshot) {
+                const snapRev = data.snapshotRev ?? 0
                 try {
-                    const decrypted = decryptAnySyncPayload(data.snapshot, keyBytes)
+                    const decrypted = decryptAnySyncPayload(
+                        data.snapshot,
+                        keyBytes,
+                        snapRev > 0
+                            ? { direction: "phone->tv", rev: snapRev }
+                            : { direction: "tv->phone", rev: 0 },
+                    )
                     if (decrypted.version === 2) {
                         loaded = decrypted.sources
-                        currentRev = Math.max(currentRev, decrypted.rev)
+                        currentRev = Math.max(data.rev ?? 0, decrypted.rev)
                     }
                 } catch {
                     sessionKeyInvalid.value = true
@@ -303,6 +329,7 @@ function pushLiveState(next: SyncSourceItem[]): Promise<void> {
 
     const run = async (): Promise<void> => {
         let outcome: SyncStatus = "synced"
+        const writeToken = derivePairWriteToken(keyBytes)
         try {
             let retried = false
             while (true) {
@@ -313,10 +340,16 @@ function pushLiveState(next: SyncSourceItem[]): Promise<void> {
                     rev,
                     sources: next,
                 })
-                const envelope = encryptSyncPayload(payload, keyBytes)
+                const envelope = encryptSyncPayload(payload, keyBytes, {
+                    direction: "phone->tv",
+                    rev,
+                })
                 const response = await fetch(`/api/pair/${encodeURIComponent(code)}/payload`, {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers: {
+                        "Content-Type": "application/json",
+                        [PAIR_WRITE_TOKEN_HEADER]: writeToken,
+                    },
                     body: JSON.stringify({ rev, envelope }),
                 })
                 const data = (await response.json().catch(() => ({}))) as {
@@ -441,12 +474,16 @@ export function moveSourceLive(index: number, delta: number): void {
 export async function sendManualSource(code: string, draft: SourceDraft): Promise<void> {
     const normalized = normalizeSourceDraft(draft)
     const payload: SyncPayloadV1 = validateSyncPayload({ version: 1, sources: [normalized] })
+    const writeToken = currentKeyBytes ? derivePairWriteToken(currentKeyBytes) : null
     const envelope: PairPayloadEnvelope = currentKeyBytes
-        ? encryptSyncPayload(payload, currentKeyBytes)
+        ? encryptSyncPayload(payload, currentKeyBytes, { direction: "phone->tv" })
         : { encrypted: false, payload }
     const response = await fetch(`/api/pair/${encodeURIComponent(code)}/payload`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+            "Content-Type": "application/json",
+            ...(writeToken ? { [PAIR_WRITE_TOKEN_HEADER]: writeToken } : {}),
+        },
         body: JSON.stringify(envelope),
     })
     const data = (await response.json().catch(() => ({}))) as { error?: string }

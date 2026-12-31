@@ -4,6 +4,7 @@ import {
     decodeBase64Url,
     decryptAnySyncPayload,
     DEFAULT_SYNC_API_URL,
+    derivePairWriteToken,
     encodeBase64Url,
     encryptSyncPayload,
     generateSyncKey,
@@ -129,9 +130,16 @@ describe("createQrPairSession", () => {
                     Accept: "application/json",
                     "Content-Type": "application/json",
                 },
-                body: JSON.stringify({ live: true }),
+                body: expect.any(String),
             }),
         )
+        const sentBody = JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body)) as {
+            live: boolean
+            writeToken: string
+        }
+        expect(sentBody.live).toBe(true)
+        expect(sentBody.writeToken).toBe(derivePairWriteToken(session.key))
+        expect(sentBody.writeToken).toHaveLength(43)
         expect(session.code).toBe("ABC234")
         expect(session.formattedCode).toBe("ABC-234")
         expect(session.pollToken).toBe("token-1")
@@ -172,16 +180,26 @@ describe("createQrPairSession", () => {
         })
         const body = JSON.parse(String(init.body)) as {
             live: boolean
+            writeToken: string
             snapshot: { encrypted: boolean }
         }
         expect(body.live).toBe(true)
+        expect(body.writeToken).toBe(derivePairWriteToken(session.key))
         expect(body.snapshot).toMatchObject({ encrypted: true, alg: "xchacha20poly1305" })
         expect(
             decryptAnySyncPayload(
                 body.snapshot as Parameters<typeof decryptAnySyncPayload>[0],
                 session.key,
+                { direction: "tv->phone", rev: 0 },
             ),
         ).toEqual(SNAPSHOT)
+        expect(() =>
+            decryptAnySyncPayload(
+                body.snapshot as Parameters<typeof decryptAnySyncPayload>[0],
+                session.key,
+                { direction: "phone->tv", rev: 0 },
+            ),
+        ).toThrow("authentication failed")
     })
 
     it("uses the default sync API base URL when none is provided", async () => {
@@ -311,7 +329,10 @@ describe("pollQrPairSession", () => {
 
     it("decrypts an encrypted v2 ready envelope with the local key", async () => {
         const session = sessionWithKey()
-        const envelope = encryptSyncPayload(PAYLOAD_V2, session.key)
+        const envelope = encryptSyncPayload(PAYLOAD_V2, session.key, {
+            direction: "phone->tv",
+            rev: 5,
+        })
         vi.stubGlobal(
             "fetch",
             vi.fn().mockResolvedValue(
@@ -331,6 +352,63 @@ describe("pollQrPairSession", () => {
             phoneConnected: true,
             payload: PAYLOAD_V2,
         })
+    })
+
+    it("rejects reflected tv->phone envelopes and revision mismatches", async () => {
+        const session = sessionWithKey()
+        const reflected = encryptSyncPayload(PAYLOAD_V2, session.key, {
+            direction: "tv->phone",
+            rev: 5,
+        })
+        vi.stubGlobal(
+            "fetch",
+            vi
+                .fn()
+                .mockResolvedValue(jsonResponse({ status: "ready", rev: 5, envelope: reflected })),
+        )
+        await expect(pollQrPairSession(session, 4)).rejects.toThrow("authentication failed")
+
+        const oldRev = encryptSyncPayload({ ...PAYLOAD_V2, rev: 4 }, session.key, {
+            direction: "phone->tv",
+            rev: 4,
+        })
+        vi.stubGlobal(
+            "fetch",
+            vi.fn().mockResolvedValue(jsonResponse({ status: "ready", rev: 5, envelope: oldRev })),
+        )
+        await expect(pollQrPairSession(session, 4)).rejects.toThrow("authentication failed")
+    })
+
+    it("accepts an encrypted v1 ready envelope only in the phone->tv direction", async () => {
+        const session = sessionWithKey()
+        const v1Envelope = encryptSyncPayload(PAYLOAD, session.key, {
+            direction: "phone->tv",
+        })
+        vi.stubGlobal(
+            "fetch",
+            vi
+                .fn()
+                .mockResolvedValue(jsonResponse({ status: "ready", rev: 2, envelope: v1Envelope })),
+        )
+        await expect(pollQrPairSession(session, 1)).resolves.toEqual({
+            status: "ready",
+            rev: 2,
+            phoneConnected: true,
+            payload: PAYLOAD,
+        })
+
+        const reflectedV1 = encryptSyncPayload(PAYLOAD, session.key, {
+            direction: "tv->phone",
+        })
+        vi.stubGlobal(
+            "fetch",
+            vi
+                .fn()
+                .mockResolvedValue(
+                    jsonResponse({ status: "ready", rev: 2, envelope: reflectedV1 }),
+                ),
+        )
+        await expect(pollQrPairSession(session, 1)).rejects.toThrow("authentication failed")
     })
 
     it("accepts a plain v1 ready envelope as a manual code fallback", async () => {
@@ -359,22 +437,31 @@ describe("pollQrPairSession", () => {
     it("fails decryption for a wrong key or tampered ciphertext", async () => {
         const session = sessionWithKey()
         const wrongKey = generateSyncKey()
-        const wrongKeyEnvelope = encryptSyncPayload(PAYLOAD_V2, wrongKey)
+        const wrongKeyEnvelope = encryptSyncPayload(PAYLOAD_V2, wrongKey, {
+            direction: "phone->tv",
+            rev: 5,
+        })
         vi.stubGlobal(
             "fetch",
             vi
                 .fn()
-                .mockResolvedValue(jsonResponse({ status: "ready", envelope: wrongKeyEnvelope })),
+                .mockResolvedValue(
+                    jsonResponse({ status: "ready", rev: 5, envelope: wrongKeyEnvelope }),
+                ),
         )
         await expect(pollQrPairSession(session)).rejects.toThrow("authentication failed")
 
-        const envelope = encryptSyncPayload(PAYLOAD_V2, session.key)
+        const envelope = encryptSyncPayload(PAYLOAD_V2, session.key, {
+            direction: "phone->tv",
+            rev: 5,
+        })
         const tampered = `${envelope.ciphertext.slice(0, -1)}${envelope.ciphertext.endsWith("A") ? "B" : "A"}`
         vi.stubGlobal(
             "fetch",
             vi.fn().mockResolvedValue(
                 jsonResponse({
                     status: "ready",
+                    rev: 5,
                     envelope: { ...envelope, ciphertext: tampered },
                 }),
             ),

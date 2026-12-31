@@ -4,6 +4,7 @@ import {
     DEFAULT_SYNC_API_URL,
     formatPairCode,
     generatePairCode,
+    inspectSyncHashKey,
     isValidPairCode,
     MAX_ENCRYPTED_CIPHERTEXT_CHARS,
     MAX_SYNC_PAYLOAD_BYTES,
@@ -14,6 +15,7 @@ import {
     PAIR_CODE_LENGTH,
     PAIR_PAYLOAD_TTL_SECONDS,
     PAIR_SESSION_TTL_SECONDS,
+    PAIR_WRITE_TOKEN_HEADER,
     parseSyncHashKey,
     validateAnySyncPayload,
     validatePairEnvelope,
@@ -34,6 +36,7 @@ describe("sync constants", () => {
         expect(MAX_SYNC_PAYLOAD_BYTES).toBe(1_200_000)
         expect(MAX_SYNC_SOURCES).toBe(20)
         expect(DEFAULT_SYNC_API_URL).toBe("https://vexontv.app")
+        expect(PAIR_WRITE_TOKEN_HEADER).toBe("X-Pair-Token")
     })
 })
 
@@ -364,5 +367,27 @@ describe("sync URLs and hash keys", () => {
         expect(parseSyncHashKey("")).toBeNull()
         expect(parseSyncHashKey("#")).toBeNull()
         expect(parseSyncHashKey("#key=not valid")).toBeNull()
+    })
+
+    it("inspects hash keys as absent, valid, or invalid", () => {
+        expect(inspectSyncHashKey("")).toEqual({ status: "absent" })
+        expect(inspectSyncHashKey("#")).toEqual({ status: "absent" })
+        expect(inspectSyncHashKey("   ")).toEqual({ status: "absent" })
+        expect(inspectSyncHashKey("#other=value")).toEqual({ status: "absent" })
+        expect(inspectSyncHashKey(`#${VALID_KEY}`)).toEqual({
+            status: "valid",
+            key: VALID_KEY,
+        })
+        expect(inspectSyncHashKey(`#key=${VALID_KEY}`)).toEqual({
+            status: "valid",
+            key: VALID_KEY,
+        })
+        expect(inspectSyncHashKey(`k=${VALID_KEY}`)).toEqual({
+            status: "valid",
+            key: VALID_KEY,
+        })
+        expect(inspectSyncHashKey("#key=not valid")).toEqual({ status: "invalid" })
+        expect(inspectSyncHashKey("#k=")).toEqual({ status: "invalid" })
+        expect(inspectSyncHashKey("#bad key")).toEqual({ status: "invalid" })
     })
 })

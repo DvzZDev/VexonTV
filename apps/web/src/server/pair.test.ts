@@ -4,6 +4,7 @@ import {
     decodeBase64Url,
     decryptAnySyncPayload,
     decryptSyncPayload,
+    derivePairWriteToken,
     encryptSyncPayload,
     generateSyncKey,
     isValidPairCode,
@@ -15,7 +16,12 @@ import {
 } from "@vexontv/shared"
 import {
     CORS_HEADERS,
+    hashTokenSha256,
+    MAX_PAIR_CREATE_REQUEST_BYTES,
     MAX_PAIR_PAYLOAD_REQUEST_BYTES,
+    PAIR_CODE_RATE_LIMIT_MAX,
+    PAIR_RATE_LIMIT_MAX,
+    PAIR_WRITE_TOKEN_HEADER,
     timingSafeEqualStr,
     type PairRouteContext,
 } from "./http"
@@ -61,6 +67,7 @@ type ContextOptions = {
     params?: Record<string, string | undefined>
     body?: string
     headers?: Record<string, string>
+    omitContentType?: boolean
 }
 
 function context(options: ContextOptions = {}): PairRouteContext {
@@ -70,13 +77,58 @@ function context(options: ContextOptions = {}): PairRouteContext {
         params,
         body,
         headers = {},
+        omitContentType = false,
     } = options
+    const finalHeaders = new Headers(headers)
+    if (
+        !omitContentType &&
+        method !== "GET" &&
+        method !== "HEAD" &&
+        body !== undefined &&
+        !finalHeaders.has("content-type")
+    ) {
+        finalHeaders.set("content-type", "application/json")
+    }
     const request = new Request(url, {
         method,
-        headers: new Headers(headers),
+        headers: finalHeaders,
         body: method === "GET" || method === "HEAD" ? undefined : body,
     })
     return { request, params, locals: {} }
+}
+
+function streamingContext(options: {
+    url?: string
+    params?: Record<string, string | undefined>
+    ip?: string
+    chunks: string[]
+}): PairRouteContext {
+    const encoder = new TextEncoder()
+    const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+            for (const chunk of options.chunks) controller.enqueue(encoder.encode(chunk))
+            controller.close()
+        },
+    })
+    const headers = new Headers({ "content-type": "application/json" })
+    if (options.ip) headers.set("cf-connecting-ip", options.ip)
+    const init = {
+        method: "POST",
+        headers,
+        body: stream,
+        duplex: "half",
+    } as RequestInit & { duplex: "half" }
+    const request = new Request(options.url ?? "http://localhost/api/pair", init)
+    return { request, params: options.params, locals: {} }
+}
+
+class CountingPairStore extends MemoryPairStore {
+    puts = 0
+
+    override async putSession(session: StoredPairSession, ttlSeconds: number): Promise<void> {
+        this.puts += 1
+        await super.putSession(session, ttlSeconds)
+    }
 }
 
 async function readJson<T>(response: Response): Promise<T> {
@@ -260,6 +312,7 @@ describe("pairing API handlers", () => {
         expect(await readJson<PairStatusResponse>(pending)).toEqual({
             status: "pending",
             expiresAt: session.expiresAt,
+            expiresInMs: expect.any(Number),
             rev: 0,
             live: false,
         })
@@ -762,6 +815,60 @@ describe("pairing API handlers", () => {
         expect(stored?.envelope).toEqual({ encrypted: false, payload: SAMPLE_PAYLOAD })
     })
 
+    it("keeps snapshotRev at 0 when a V1 add increments a live session revision", async () => {
+        const store = new MemoryPairStore()
+        const ip = "203.0.113.56"
+        const key = generateSyncKey()
+        const writeToken = derivePairWriteToken(key)
+        const snapshot = encryptSyncPayload(
+            { version: 2, mode: "replace", rev: 0, sources: [] },
+            key,
+            { direction: "tv->phone", rev: 0 },
+        )
+        const session = await createSession(store, ip, {
+            live: true,
+            writeToken,
+            snapshot,
+        })
+        const added = await handleSubmitPairPayload(
+            context({
+                method: "POST",
+                params: { code: session.code },
+                body: JSON.stringify({ encrypted: false, payload: SAMPLE_PAYLOAD }),
+                headers: {
+                    "cf-connecting-ip": ip,
+                    [PAIR_WRITE_TOKEN_HEADER]: writeToken,
+                },
+            }),
+            store,
+        )
+        expect(added.status).toBe(200)
+        expect(await readJson<{ rev: number }>(added)).toEqual({
+            ok: true,
+            status: "ready",
+            rev: 1,
+        })
+        const status = await handleGetPairStatus(
+            context({
+                params: { code: session.code },
+                headers: {
+                    "cf-connecting-ip": ip,
+                    [PAIR_WRITE_TOKEN_HEADER]: writeToken,
+                },
+            }),
+            store,
+        )
+        expect(status.status).toBe(200)
+        const body = await readJson<PairStatusResponse>(status)
+        expect(body.rev).toBe(1)
+        expect(body.snapshotRev).toBe(0)
+        expect(body.snapshot).toEqual(snapshot)
+        if (!body.snapshot) throw new Error("expected snapshot")
+        expect(
+            decryptAnySyncPayload(body.snapshot, key, { direction: "tv->phone", rev: 0 }),
+        ).toEqual({ version: 2, mode: "replace", rev: 0, sources: [] })
+    })
+
     it("deletes a session with a bearer poll token", async () => {
         const store = new MemoryPairStore()
         const session = await createSession(store, "203.0.113.55")
@@ -846,12 +953,12 @@ describe("pairing API handlers", () => {
         expect(otherIp.status).toBe(201)
     })
 
-    it("rate limits payload submissions per IP after 30 requests", async () => {
+    it("rate limits payload submissions per code after 20 requests", async () => {
         const store = new MemoryPairStore()
         const ip = "203.0.113.40"
         const session = await createSession(store, ip)
         const body = JSON.stringify({ encrypted: false, payload: SAMPLE_PAYLOAD })
-        for (let i = 0; i < 30; i++) {
+        for (let i = 0; i < PAIR_CODE_RATE_LIMIT_MAX; i++) {
             const response = await handleSubmitPairPayload(
                 context({
                     method: "POST",
@@ -873,5 +980,455 @@ describe("pairing API handlers", () => {
             store,
         )
         expect(blocked.status).toBe(429)
+        const otherIp = await handleSubmitPairPayload(
+            context({
+                method: "POST",
+                params: { code: session.code },
+                body,
+                headers: { "cf-connecting-ip": "203.0.113.41" },
+            }),
+            store,
+        )
+        expect(otherIp.status).toBe(429)
+    })
+
+    it("rate limits payload submissions per IP after 30 requests across codes", async () => {
+        const store = new MemoryPairStore()
+        const ip = "203.0.113.42"
+        const sessions: PairSessionResponse[] = []
+        for (let i = 0; i < PAIR_RATE_LIMIT_MAX; i++) {
+            sessions.push(await createSession(store, ip))
+        }
+        const body = JSON.stringify({ encrypted: false, payload: SAMPLE_PAYLOAD })
+        for (let i = 0; i < PAIR_RATE_LIMIT_MAX; i++) {
+            const session = sessions[i]
+            if (!session) throw new Error("missing session")
+            const response = await handleSubmitPairPayload(
+                context({
+                    method: "POST",
+                    params: { code: session.code },
+                    body,
+                    headers: { "cf-connecting-ip": ip },
+                }),
+                store,
+            )
+            expect(response.status).toBe(200)
+        }
+        const first = sessions[0]
+        if (!first) throw new Error("missing session")
+        const blocked = await handleSubmitPairPayload(
+            context({
+                method: "POST",
+                params: { code: first.code },
+                body,
+                headers: { "cf-connecting-ip": ip },
+            }),
+            store,
+        )
+        expect(blocked.status).toBe(429)
+    })
+
+    it("requires a JSON content-type for non-empty create and payload bodies", async () => {
+        const store = new MemoryPairStore()
+        const ip = "203.0.113.60"
+        const missingCreate = await handleCreatePair(
+            context({
+                method: "POST",
+                body: "{}",
+                omitContentType: true,
+                headers: { "cf-connecting-ip": ip },
+            }),
+            store,
+        )
+        expect(missingCreate.status).toBe(415)
+        const wrongCreate = await handleCreatePair(
+            context({
+                method: "POST",
+                body: "{}",
+                headers: { "cf-connecting-ip": ip, "content-type": "text/plain" },
+            }),
+            store,
+        )
+        expect(wrongCreate.status).toBe(415)
+        const jsonEvilCreate = await handleCreatePair(
+            context({
+                method: "POST",
+                body: "{}",
+                headers: { "cf-connecting-ip": ip, "content-type": "application/json-evil" },
+            }),
+            store,
+        )
+        expect(jsonEvilCreate.status).toBe(415)
+
+        const session = await createSession(store, ip)
+        const missingPayload = await handleSubmitPairPayload(
+            context({
+                method: "POST",
+                params: { code: session.code },
+                body: JSON.stringify({ encrypted: false, payload: SAMPLE_PAYLOAD }),
+                omitContentType: true,
+                headers: { "cf-connecting-ip": ip },
+            }),
+            store,
+        )
+        expect(missingPayload.status).toBe(415)
+    })
+
+    it("rejects oversized streamed create and payload bodies without Content-Length", async () => {
+        const store = new MemoryPairStore()
+        const ip = "203.0.113.61"
+        const create = await handleCreatePair(
+            streamingContext({
+                ip,
+                chunks: ["x".repeat(1_000_000), "x".repeat(1_500_000)],
+            }),
+            store,
+        )
+        expect(create.status).toBe(413)
+        expect(MAX_PAIR_CREATE_REQUEST_BYTES).toBe(MAX_PAIR_PAYLOAD_REQUEST_BYTES)
+
+        const session = await createSession(store, "203.0.113.62")
+        const payload = await handleSubmitPairPayload(
+            streamingContext({
+                url: `http://localhost/api/pair/${session.code}/payload`,
+                params: { code: session.code },
+                ip,
+                chunks: ["x".repeat(1_000_000), "x".repeat(1_500_000)],
+            }),
+            store,
+        )
+        expect(payload.status).toBe(413)
+    })
+
+    it("validates write tokens on create and stores only the hash", async () => {
+        const store = new MemoryPairStore()
+        const ip = "203.0.113.63"
+        for (const writeToken of ["", "has space", "a".repeat(129), 123]) {
+            const invalid = await handleCreatePair(
+                context({
+                    method: "POST",
+                    headers: { "cf-connecting-ip": ip },
+                    body: JSON.stringify({ live: true, writeToken }),
+                }),
+                store,
+            )
+            expect(invalid.status).toBe(400)
+            expect((await readJson<{ error: string }>(invalid)).error).toBe("Invalid write token")
+        }
+        const key = generateSyncKey()
+        const writeToken = derivePairWriteToken(key)
+        const before = Date.now()
+        const session = await createSession(store, ip, { live: true, writeToken })
+        expect(session.expiresInMs).toBe(600_000)
+        expect(session.expiresAt).toBeGreaterThanOrEqual(before + 600_000 - 1000)
+        const stored = await store.getSession(session.code)
+        expect(stored?.writeTokenHash).toBe(await hashTokenSha256(writeToken))
+        expect(stored?.writeTokenHash).not.toBe(writeToken)
+        expect(stored?.writeTokenHash).toHaveLength(43)
+        expect(stored?.keyConnected).toBe(false)
+    })
+
+    it("hides snapshots and blocks connect mutations unless X-Pair-Token is valid", async () => {
+        const now = Date.now()
+        const store = new MemoryPairStore(() => now)
+        const key = generateSyncKey()
+        const writeToken = derivePairWriteToken(key)
+        const snapshot = encryptSyncPayload(
+            { version: 2, mode: "replace", rev: 0, sources: [] },
+            key,
+            { direction: "tv->phone", rev: 0 },
+        )
+        const session = await createSession(store, "203.0.113.64", {
+            live: true,
+            writeToken,
+            snapshot,
+        })
+
+        const unauth = await handleGetPairStatus(
+            context({
+                params: { code: session.code },
+                headers: { "cf-connecting-ip": "203.0.113.65" },
+            }),
+            store,
+        )
+        expect(unauth.status).toBe(200)
+        const unauthBody = await readJson<PairStatusResponse>(unauth)
+        expect(unauthBody.snapshot).toBeUndefined()
+        expect(unauthBody.status).toBe("pending")
+        expect(unauthBody.expiresInMs).toEqual(expect.any(Number))
+
+        const noTokenConnect = await handleGetPairStatus(
+            context({
+                params: { code: session.code },
+                url: `http://localhost/api/pair/${session.code}?connect=1`,
+                headers: { "cf-connecting-ip": "203.0.113.65" },
+            }),
+            store,
+        )
+        expect(noTokenConnect.status).toBe(200)
+        const noTokenBody = await readJson<PairStatusResponse>(noTokenConnect)
+        expect(noTokenBody.snapshot).toBeUndefined()
+        expect(noTokenBody.status).toBe("pending")
+        expect(noTokenBody.expiresAt).toBe(session.expiresAt)
+        const unchanged = await store.getSession(session.code)
+        expect(unchanged?.phoneConnected).toBe(false)
+        expect(unchanged?.keyConnected).toBe(false)
+        expect(unchanged?.expiresAt).toBe(session.expiresAt)
+
+        const wrongTokenConnect = await handleGetPairStatus(
+            context({
+                params: { code: session.code },
+                url: `http://localhost/api/pair/${session.code}?connect=1`,
+                headers: {
+                    "cf-connecting-ip": "203.0.113.65",
+                    [PAIR_WRITE_TOKEN_HEADER]: "wrong-token",
+                },
+            }),
+            store,
+        )
+        expect(wrongTokenConnect.status).toBe(401)
+        expect((await readJson<{ error: string }>(wrongTokenConnect)).error).toBe(
+            "Invalid pair write token",
+        )
+        expect((await store.getSession(session.code))?.phoneConnected).toBe(false)
+
+        const connected = await handleGetPairStatus(
+            context({
+                params: { code: session.code },
+                url: `http://localhost/api/pair/${session.code}?connect=1`,
+                headers: {
+                    "cf-connecting-ip": "203.0.113.65",
+                    [PAIR_WRITE_TOKEN_HEADER]: writeToken,
+                },
+            }),
+            store,
+        )
+        expect(connected.status).toBe(200)
+        const connectedBody = await readJson<PairStatusResponse>(connected)
+        expect(connectedBody.status).toBe("connected")
+        expect(connectedBody.rev).toBe(0)
+        expect(connectedBody.snapshot).toEqual(snapshot)
+        expect(connectedBody.expiresInMs).toEqual(expect.any(Number))
+        expect(connectedBody.expiresAt).toBeGreaterThanOrEqual(now + 600_000 - 1000)
+        const stored = await store.getSession(session.code)
+        expect(stored?.phoneConnected).toBe(true)
+        expect(stored?.keyConnected).toBe(true)
+
+        const authorizedStatus = await handleGetPairStatus(
+            context({
+                params: { code: session.code },
+                headers: {
+                    "cf-connecting-ip": "203.0.113.65",
+                    [PAIR_WRITE_TOKEN_HEADER]: writeToken,
+                },
+            }),
+            store,
+        )
+        expect(await readJson<PairStatusResponse>(authorizedStatus)).toMatchObject({
+            status: "connected",
+            snapshot,
+        })
+    })
+
+    it("skips redundant connect writes once the phone is connected", async () => {
+        const store = new CountingPairStore()
+        const key = generateSyncKey()
+        const writeToken = derivePairWriteToken(key)
+        const snapshot = encryptSyncPayload(
+            { version: 2, mode: "replace", rev: 0, sources: [] },
+            key,
+            { direction: "tv->phone", rev: 0 },
+        )
+        const ip = "203.0.113.66"
+        const session = await createSession(store, ip, { live: true, writeToken, snapshot })
+        const connect = () =>
+            handleGetPairStatus(
+                context({
+                    params: { code: session.code },
+                    url: `http://localhost/api/pair/${session.code}?connect=1`,
+                    headers: { "cf-connecting-ip": ip, [PAIR_WRITE_TOKEN_HEADER]: writeToken },
+                }),
+                store,
+            )
+        const afterCreate = store.puts
+        expect((await connect()).status).toBe(200)
+        expect(store.puts).toBe(afterCreate + 1)
+        expect((await connect()).status).toBe(200)
+        expect(store.puts).toBe(afterCreate + 1)
+    })
+
+    it("authorizes live revision updates and rejects jumps and plaintext revisions", async () => {
+        const store = new MemoryPairStore()
+        const ip = "203.0.113.67"
+        const key = generateSyncKey()
+        const writeToken = derivePairWriteToken(key)
+        const snapshot = encryptSyncPayload(
+            { version: 2, mode: "replace", rev: 0, sources: [] },
+            key,
+            { direction: "tv->phone", rev: 0 },
+        )
+        const session = await createSession(store, ip, { live: true, writeToken, snapshot })
+        const stateRev1: SyncStateV2 = { version: 2, mode: "replace", rev: 1, sources: [] }
+        const envelopeRev1 = encryptSyncPayload(stateRev1, key, {
+            direction: "phone->tv",
+            rev: 1,
+        })
+        const submit = (body: unknown, headers: Record<string, string> = {}) =>
+            handleSubmitPairPayload(
+                context({
+                    method: "POST",
+                    params: { code: session.code },
+                    body: JSON.stringify(body),
+                    headers: { "cf-connecting-ip": ip, ...headers },
+                }),
+                store,
+            )
+        const authHeaders = { [PAIR_WRITE_TOKEN_HEADER]: writeToken }
+
+        const missingToken = await submit({ rev: 1, envelope: envelopeRev1 })
+        expect(missingToken.status).toBe(401)
+        expect((await readJson<{ error: string }>(missingToken)).error).toBe(
+            "Invalid or missing pair write token",
+        )
+        const wrongToken = await submit(
+            { rev: 1, envelope: envelopeRev1 },
+            { [PAIR_WRITE_TOKEN_HEADER]: "wrong-token" },
+        )
+        expect(wrongToken.status).toBe(401)
+
+        const jump = await submit({ rev: 3, envelope: envelopeRev1 }, authHeaders)
+        expect(jump.status).toBe(400)
+        expect((await readJson<{ error: string }>(jump)).error).toBe("Unexpected revision jump")
+        const hugeJump = await submit(
+            { rev: Number.MAX_SAFE_INTEGER, envelope: envelopeRev1 },
+            authHeaders,
+        )
+        expect(hugeJump.status).toBe(400)
+
+        const plainRevision = await submit(
+            { rev: 1, envelope: { encrypted: false, payload: SAMPLE_PAYLOAD } },
+            authHeaders,
+        )
+        expect(plainRevision.status).toBe(400)
+        expect((await readJson<{ error: string }>(plainRevision)).error).toBe(
+            "Live revision updates must be encrypted",
+        )
+
+        const accepted = await submit({ rev: 1, envelope: envelopeRev1 }, authHeaders)
+        expect(accepted.status).toBe(200)
+        expect(await readJson<{ ok: boolean; status: string; rev: number }>(accepted)).toEqual({
+            ok: true,
+            status: "ready",
+            rev: 1,
+        })
+        const stored = await store.getSession(session.code)
+        expect(stored?.rev).toBe(1)
+        expect(stored?.snapshot).toEqual(envelopeRev1)
+        expect(stored?.envelope).toEqual(envelopeRev1)
+        expect(stored?.phoneConnected).toBe(true)
+        expect(stored?.keyConnected).toBe(true)
+        expect(
+            decryptAnySyncPayload(envelopeRev1, key, { direction: "phone->tv", rev: 1 }),
+        ).toEqual(stateRev1)
+
+        const stale = await submit({ rev: 1, envelope: envelopeRev1 }, authHeaders)
+        expect(stale.status).toBe(409)
+        expect(await readJson<{ error: string; rev: number }>(stale)).toEqual({
+            error: "Stale revision",
+            rev: 1,
+        })
+
+        const plainOneShot = await submit(
+            { encrypted: false, payload: SAMPLE_PAYLOAD },
+            authHeaders,
+        )
+        expect(plainOneShot.status).toBe(403)
+        expect((await readJson<{ error: string }>(plainOneShot)).error).toBe(
+            "Plaintext updates are disabled once an encrypted phone is connected",
+        )
+
+        const encryptedOneShot = encryptSyncPayload(SAMPLE_PAYLOAD, key, {
+            direction: "phone->tv",
+        })
+        const noTokenOneShot = await submit(encryptedOneShot)
+        expect(noTokenOneShot.status).toBe(401)
+    })
+
+    it("returns 409 for a non-live ready session before parsing malformed bodies", async () => {
+        const store = new MemoryPairStore()
+        const ip = "203.0.113.68"
+        const session = await createSession(store, ip)
+        const first = await handleSubmitPairPayload(
+            context({
+                method: "POST",
+                params: { code: session.code },
+                body: JSON.stringify({ encrypted: false, payload: SAMPLE_PAYLOAD }),
+                headers: { "cf-connecting-ip": ip },
+            }),
+            store,
+        )
+        expect(first.status).toBe(200)
+        const second = await handleSubmitPairPayload(
+            context({
+                method: "POST",
+                params: { code: session.code },
+                body: "not json",
+                headers: { "cf-connecting-ip": ip },
+            }),
+            store,
+        )
+        expect(second.status).toBe(409)
+        expect((await readJson<{ error: string }>(second)).error).toBe(
+            "Session already received a playlist",
+        )
+    })
+
+    it("rate limits GET status per code and per IP", async () => {
+        const store = new MemoryPairStore()
+        const session = await createSession(store, "203.0.113.70")
+        for (let i = 0; i < PAIR_CODE_RATE_LIMIT_MAX; i++) {
+            const response = await handleGetPairStatus(
+                context({
+                    params: { code: session.code },
+                    headers: { "cf-connecting-ip": `198.51.100.${i + 1}` },
+                }),
+                store,
+            )
+            expect(response.status).toBe(200)
+        }
+        const blockedCode = await handleGetPairStatus(
+            context({
+                params: { code: session.code },
+                headers: { "cf-connecting-ip": "198.51.100.99" },
+            }),
+            store,
+        )
+        expect(blockedCode.status).toBe(429)
+        const otherCode = await handleGetPairStatus(
+            context({
+                params: { code: "ZZZ999" },
+                headers: { "cf-connecting-ip": "198.51.100.99" },
+            }),
+            store,
+        )
+        expect(otherCode.status).toBe(200)
+
+        const ip = "203.0.113.80"
+        for (let i = 0; i < PAIR_RATE_LIMIT_MAX; i++) {
+            const code = i < 15 ? "AAA234" : "AAA235"
+            const response = await handleGetPairStatus(
+                context({ params: { code }, headers: { "cf-connecting-ip": ip } }),
+                store,
+            )
+            expect(response.status).toBe(200)
+        }
+        const blockedIp = await handleGetPairStatus(
+            context({
+                params: { code: "AAA236" },
+                headers: { "cf-connecting-ip": ip },
+            }),
+            store,
+        )
+        expect(blockedIp.status).toBe(429)
     })
 })
