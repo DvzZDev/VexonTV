@@ -8,10 +8,14 @@ name cannot be read, so brand.png is the glyph alone: it looks for the band of e
 rows that separates the drawing from the text and cuts there. The blacks in the
 background turn transparent so the mark sits on the app gradient.
 """
+import os
 import struct
 # Cuts the glyph out of the logo for icon.png and brand.png.
 import sys
 import zlib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APP = os.path.join(ROOT, 'apps', 'tv')
 
 ICON = 512
 BRAND_HEIGHT = 140
@@ -188,7 +192,7 @@ def main():
     path = sys.argv[1]
     width, height, rgba = decode_png(path)
 
-    write('icon.png', ICON, ICON, scale(width, height, rgba, ICON, ICON))
+    write(os.path.join(APP, 'icon.png'), ICON, ICON, scale(width, height, rgba, ICON, ICON))
 
     box = glyph_box(width, height, rgba)
     top, left, bottom, right = box
@@ -200,7 +204,12 @@ def main():
 
     cw, ch, cimg = crop(width, rgba, (top, left, bottom, right))
     brand = scale(cw, ch, keyed(cw, ch, cimg), max(1, round(cw * BRAND_HEIGHT / ch)), BRAND_HEIGHT)
-    write('brand.png', max(1, round(cw * BRAND_HEIGHT / ch)), BRAND_HEIGHT, brand)
+    write(
+        os.path.join(APP, 'brand.png'),
+        max(1, round(cw * BRAND_HEIGHT / ch)),
+        BRAND_HEIGHT,
+        brand,
+    )
 
 if __name__ == '__main__':
     main()

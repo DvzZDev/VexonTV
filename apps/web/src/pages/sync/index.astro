@@ -1,0 +1,10 @@
+---
+import SyncLayout from "../../layouts/SyncLayout.astro"
+import SyncCodeEntry from "../../components/SyncCodeEntry"
+
+export const prerender = true
+---
+
+<SyncLayout title="Connect TV — VexonTV">
+    <SyncCodeEntry client:load />
+</SyncLayout>

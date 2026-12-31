@@ -1,10 +1,12 @@
 dist/
+apps/*/dist/
+apps/*/.astro/
+.wrangler/
 node_modules/
 .DS_Store
 package-lock.json
 yarn.lock
 *.wgt
 coverage/
-
 __pycache__/
 *:Zone.Identifier

@@ -13,49 +13,50 @@ Reference for future coding sessions on the **`v2`** branch (`2.0.0-alpha.0`).
 ## Commands
 
 ```bash
-pnpm dev           # Vite dev server with HMR
-pnpm build         # Single-file production bundle -> dist/index.html
-pnpm build:wgt     # vite build + python3 tools/build-wgt.py -> dist/VexonTV.wgt
-pnpm typecheck     # tsc --noEmit
-pnpm lint          # eslint src/ tools/
+pnpm dev           # Vite dev server for TV app (@vexontv/tv)
+pnpm dev:tv        # Vite dev server for TV app (@vexontv/tv)
+pnpm dev:web       # Astro dev server for landing + QR sync (@vexontv/web)
+pnpm build         # Build all workspace packages
+pnpm build:tv      # Single-file TV bundle -> apps/tv/dist/index.html
+pnpm build:web     # Astro + Cloudflare Workers bundle -> apps/web/dist/
+pnpm build:wgt     # build:tv + python3 tools/build-wgt.py -> dist/VexonTV.wgt
+pnpm typecheck     # Typecheck all workspace packages
+pnpm lint          # eslint apps/*/src packages/*/src tools/*.{js,mjs}
 pnpm format        # prettier --write .
 pnpm format:check  # prettier --check .
-pnpm test          # vitest run
-pnpm test:watch    # vitest
+pnpm test          # Vitest across all workspace packages
 pnpm check         # format:check && lint && typecheck && test && build
 ```
 
 ## Project Structure
 
 ```text
-config.xml                  # Tizen manifest (id/package preserved, version="2.0.0")
-index.html                  # Inline #splash + body-only #07080a bg + Vite entry
-vite.config.ts              # Preact + Tailwind v4 + vite-plugin-singlefile (target: es2020)
-vitest.config.ts            # jsdom test environment for src/**/*.test.{ts,tsx}
-tsconfig.json               # Strict TS, Preact JSX, verbatimModuleSyntax
-eslint.config.mjs           # Flat ESLint config for src/ and tools/
-src/
-  main.tsx                  # Mounts <App />, calls registerTizenKeys(), fades/removes #splash
-  app.tsx                   # Blank v2 shell wiring AVPlay <object> + <video> fallback to player
-  app.test.tsx              # Smoke test for shell mount and player surfaces
-  types/
-    domain.ts               # Shared domain types (Source, Channel, Program, Player*, DisplayMethod)
-    tizen.d.ts              # Global declarations for webapis.avplay & tizen.*
-  core/
-    player.ts               # 1:1 port of main:js/player.js (createPlayer() + player singleton)
-    player.test.ts          # 24 unit tests for AVPlay lifecycle, errors, toggle/stop, fallback
-    api.ts                  # Port of main:js/api.js (M3U, Xtream, Stalker, EPG, parseAuto, match)
-    api.test.ts             # 19 unit tests using test/sample.m3u?raw and mocked fetch
-    tizen.ts                # REMOTE_KEYS, registerTizenKeys, exitTizenApp, legacy localStorage helpers
-  styles/
-    app.css                 # @import "tailwindcss"; + @theme design tokens (--color-bg: #07080a)
-    tizen.css               # Tizen-specific rules (body.playing, #avPlayer/#videoPlayer, .focused)
+pnpm-workspace.yaml         # Workspace packages: apps/*, packages/*
+eslint.config.mjs           # Flat ESLint config for apps/*/src, packages/*/src, tools/
+packages/
+  shared/                   # @vexontv/shared: Source types/parsers, SyncPayloadV1 contract, E2EE (@noble/ciphers)
+apps/
+  tv/                       # @vexontv/tv: Samsung Tizen TV player & UI (AVPlay + HTML5 fallback, config.xml, .wgt)
+    config.xml              # Tizen manifest (id/package preserved, version="2.0.0")
+    index.html              # Inline #splash + body-only #07080a bg + Vite entry
+    vite.config.ts          # Preact + Tailwind v4 + vite-plugin-singlefile (target: es2020)
+    src/
+      core/                 # player.ts, playback.ts, devPlayer.ts, api.ts, sources.ts, sync.ts, focus.ts, tizen.ts
+      screens/              # HomeScreen, LiveTvScreen, SourcesScreen, SettingsScreen
+      components/           # AddSourceModal (with live QR pairing), PlayerOverlay, Sidebar, ui/
+  web/                      # @vexontv/web: Astro + Preact + Tailwind v4 + Cloudflare Workers (no player code)
+    astro.config.mjs        # Cloudflare Workers adapter, Preact integration, Tailwind v4
+    wrangler.jsonc          # Workers + Static Assets + PAIR_KV binding
+    src/
+      pages/index.astro     # Prerendered static VexonTV landing page
+      pages/sync/           # Mobile QR pairing routes (/sync and /sync/[code])
+      pages/api/pair/       # Ephemeral pairing relay API (burn-after-reading + TTL)
+      server/               # PairStore (KvPairStore + MemoryPairStore) and CORS/HTTP helpers
+      components/SyncApp.tsx # Mobile-first Preact sync island (Smart Paste, M3U/Xtream/Stalker, E2EE)
 tools/
-  build-wgt.py              # Packages flattened dist/ + config.xml + icon.png + brand.png -> dist/VexonTV.wgt
-  make-icon.py              # Brand/icon generator
+  build-wgt.py              # Packages apps/tv/dist/ + config.xml + icon.png + brand.png -> dist/VexonTV.wgt
+  make-icon.py              # Brand/icon generator -> apps/tv/{icon,brand}.png
   only-pnpm.mjs             # Blocks npm/yarn on preinstall
-test/
-  sample.m3u                # Fixture used by src/core/api.test.ts (live-only filter test)
 .github/workflows/
   test.yml                  # CI on push (main, v2) and PRs: pnpm check && pnpm build:wgt
   release.yml               # Tag v* release: builds and attaches dist/VexonTV.wgt (prerelease if tag has "-")

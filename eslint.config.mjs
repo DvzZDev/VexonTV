@@ -9,18 +9,31 @@ const sharedRules = {
     "object-shorthand": ["error", "properties"],
 }
 
+const sourceFiles = ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}", "tools/*.{js,mjs}"]
+
+const tsFiles = ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"]
+
 export default tseslint.config(
-    { ignores: ["dist/", "node_modules/", "vendor/"] },
+    {
+        ignores: [
+            "dist/",
+            "apps/*/dist/",
+            "apps/*/.astro/",
+            ".wrangler/",
+            "node_modules/",
+            "vendor/",
+        ],
+    },
     {
         ...js.configs.recommended,
-        files: ["src/**/*.{ts,tsx}", "tools/*.{js,mjs}"],
+        files: sourceFiles,
     },
     ...tseslint.configs.recommended.map((config) => ({
         ...config,
-        files: ["src/**/*.{ts,tsx}"],
+        files: tsFiles,
     })),
     {
-        files: ["src/**/*.{ts,tsx}"],
+        files: tsFiles,
         languageOptions: {
             ecmaVersion: 2022,
             sourceType: "module",

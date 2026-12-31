@@ -1,0 +1,50 @@
+---
+import { ClientRouter } from "astro:transitions"
+import "../styles/global.css"
+
+interface Props {
+    title?: string
+    description?: string
+}
+
+const {
+    title = "VexonTV — Watch your playlists on Samsung TV",
+    description = "A fast, clean live TV player for Samsung TVs. Send your playlists straight from your phone in seconds.",
+} = Astro.props
+
+const site = Astro.site ?? new URL("https://vexontv.app")
+const canonical = new URL(Astro.url.pathname, site)
+---
+
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, viewport-fit=cover"
+        />
+        <meta name="color-scheme" content="dark" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <link rel="preload" as="image" href="/backdrop.png" fetchpriority="high" />
+        <link rel="icon" type="image/png" href="/favicon.png" />
+        <link rel="apple-touch-icon" href="/favicon.png" />
+        <title>{title}</title>
+        <meta name="description" content={description} />
+        <link rel="canonical" href={canonical.href} />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="VexonTV" />
+        <meta property="og:title" content={title} />
+        <meta property="og:description" content={description} />
+        <meta property="og:url" content={canonical.href} />
+        <meta name="twitter:card" content="summary" />
+        <meta name="twitter:title" content={title} />
+        <meta name="twitter:description" content={description} />
+        <ClientRouter />
+    </head>
+    <body class="relative min-h-dvh text-text antialiased">
+        <div class="relative z-10 min-h-dvh" style="view-transition-name: sync-page;">
+            <slot />
+        </div>
+    </body>
+</html>

@@ -1,0 +1,35 @@
+{
+  "name": "@vexontv/web",
+  "version": "2.0.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "typecheck": "astro check && tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^13.7.0",
+    "@astrojs/preact": "^6.1.7",
+    "@fontsource/geist": "^6.0.1",
+    "@preact/signals": "^2.12.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@vexontv/shared": "workspace:*",
+    "astro": "^6.4.8",
+    "lucide-preact": "^1.96.0",
+    "motion": "^15.0.3",
+    "preact": "^11.3.0",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@cloudflare/workers-types": "5.20261225.1",
+    "typescript": "^6.0.3",
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

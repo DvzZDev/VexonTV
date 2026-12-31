@@ -1,0 +1,16 @@
+{
+    "$schema": "node_modules/wrangler/config-schema.json",
+    "name": "vexontv-web",
+    "compatibility_date": "2026-12-17",
+    "compatibility_flags": ["nodejs_compat"],
+    "assets": {
+        "directory": "./dist",
+        "binding": "ASSETS",
+    },
+    "kv_namespaces": [
+        {
+            "binding": "PAIR_KV",
+            "id": "41e3d4d737264f778c285d88cd634250",
+        },
+    ],
+}

@@ -1,7 +1,11 @@
 node_modules/
 dist/
+apps/*/dist/
+apps/*/.astro/
+.wrangler/
 vendor/
 coverage/
+__pycache__/
 *.md
 *.wgt
 package-lock.json

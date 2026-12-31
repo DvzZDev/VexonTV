@@ -1,0 +1,14 @@
+---
+import { formatPairCode, normalizePairCode } from "@vexontv/shared"
+import SyncLayout from "../../../layouts/SyncLayout.astro"
+import SyncListView from "../../../components/SyncListView"
+
+export const prerender = false
+
+const rawCode = typeof Astro.params.code === "string" ? Astro.params.code : ""
+const code = normalizePairCode(rawCode)
+---
+
+<SyncLayout title="Playlists — VexonTV" codeLabel={code ? formatPairCode(code) : undefined}>
+    <SyncListView client:load code={code} />
+</SyncLayout>

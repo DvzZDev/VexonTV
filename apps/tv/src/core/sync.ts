@@ -1,0 +1,202 @@
+import { renderSVG } from "uqr"
+import {
+    buildSyncUrl,
+    decryptAnySyncPayload,
+    DEFAULT_SYNC_API_URL,
+    encodeBase64Url,
+    encryptSyncPayload,
+    formatPairCode,
+    generateSyncKey,
+    isValidPairCode,
+    normalizePairCode,
+    validatePairEnvelope,
+    validateSyncPayload,
+    type SyncPayload,
+    type SyncStateV2,
+} from "@vexontv/shared"
+
+export type QrPairSession = {
+    code: string
+    formattedCode: string
+    pollToken: string
+    expiresAt: number
+    url: string
+    qrSvg: string
+    key: Uint8Array
+    apiBaseUrl: string
+    rev: number
+}
+
+export type QrPollResult =
+    | { status: "expired" }
+    | { status: "pending"; rev: number; phoneConnected: boolean }
+    | { status: "connected"; rev: number; phoneConnected: boolean }
+    | { status: "ready"; rev: number; phoneConnected: boolean; payload: SyncPayload }
+
+type HttpMethod = "GET" | "POST" | "DELETE"
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function normalizeApiBaseUrl(value: string): string {
+    return value.trim().replace(/\/+$/, "")
+}
+
+function resolveApiBaseUrl(value?: string): string {
+    const override = value ? normalizeApiBaseUrl(value) : ""
+    return override || getSyncApiBaseUrl()
+}
+
+function requestInit(
+    method: HttpMethod,
+    headers: Record<string, string>,
+    signal?: AbortSignal,
+    body?: string,
+) {
+    const init: RequestInit = { method, headers }
+    if (signal) init.signal = signal
+    if (body !== undefined) init.body = body
+    return init
+}
+
+async function readJson(response: Response): Promise<unknown> {
+    try {
+        return await response.json()
+    } catch {
+        throw new Error("Sync server returned invalid JSON")
+    }
+}
+
+function readRev(value: unknown, fallback: number): number {
+    return typeof value === "number" && Number.isFinite(value) ? value : fallback
+}
+
+function readPhoneConnected(value: unknown, fallback: boolean): boolean {
+    return typeof value === "boolean" ? value : fallback
+}
+
+export function getSyncApiBaseUrl(): string {
+    const configured = (import.meta.env.VITE_SYNC_API_URL as string | undefined)
+        ?.trim()
+        .replace(/\/+$/, "")
+    return configured || DEFAULT_SYNC_API_URL
+}
+
+export async function createQrPairSession(options?: {
+    apiBaseUrl?: string
+    signal?: AbortSignal
+    snapshot?: SyncStateV2
+}): Promise<QrPairSession> {
+    const apiBaseUrl = resolveApiBaseUrl(options?.apiBaseUrl)
+    const key = generateSyncKey()
+    const snapshot = options?.snapshot ? encryptSyncPayload(options.snapshot, key) : undefined
+    const body = { live: true, ...(snapshot ? { snapshot } : {}) }
+    const response = await fetch(
+        `${apiBaseUrl}/api/pair`,
+        requestInit(
+            "POST",
+            { Accept: "application/json", "Content-Type": "application/json" },
+            options?.signal,
+            JSON.stringify(body),
+        ),
+    )
+    if (!response.ok) {
+        throw new Error(`Could not create pairing session (${response.status})`)
+    }
+    const data = await readJson(response)
+    if (!isRecord(data)) throw new Error("Invalid pair session response")
+    const code = typeof data.code === "string" ? normalizePairCode(data.code) : ""
+    if (!isValidPairCode(code)) throw new Error("Invalid pair session code")
+    if (typeof data.pollToken !== "string" || data.pollToken.trim() === "") {
+        throw new Error("Invalid pair session token")
+    }
+    const expiresAt = data.expiresAt
+    if (typeof expiresAt !== "number" || !Number.isFinite(expiresAt)) {
+        throw new Error("Invalid pair session expiry")
+    }
+    const rev = data.rev === undefined ? 0 : data.rev
+    if (typeof rev !== "number" || !Number.isFinite(rev)) {
+        throw new Error("Invalid pair session revision")
+    }
+    const url = buildSyncUrl(apiBaseUrl, code, encodeBase64Url(key))
+    return {
+        code,
+        formattedCode: formatPairCode(code),
+        pollToken: data.pollToken,
+        expiresAt,
+        url,
+        qrSvg: renderSVG(url, { ecc: "M", border: 2 }),
+        key,
+        apiBaseUrl,
+        rev,
+    }
+}
+
+export async function pollQrPairSession(
+    session: QrPairSession,
+    sinceRev = 0,
+    signal?: AbortSignal,
+): Promise<QrPollResult> {
+    const response = await fetch(
+        `${session.apiBaseUrl}/api/pair/${encodeURIComponent(session.code)}/poll?since=${sinceRev}`,
+        requestInit(
+            "GET",
+            {
+                Accept: "application/json",
+                Authorization: `Bearer ${session.pollToken}`,
+            },
+            signal,
+        ),
+    )
+    if (response.status === 401 || response.status === 404 || response.status === 410) {
+        return { status: "expired" }
+    }
+    if (!response.ok) {
+        throw new Error(`Could not check pairing session (${response.status})`)
+    }
+    const data = await readJson(response)
+    if (!isRecord(data)) throw new Error("Invalid pair poll response")
+    if (data.status === "expired") return { status: "expired" }
+    if (data.status === "pending") {
+        return {
+            status: "pending",
+            rev: readRev(data.rev, sinceRev),
+            phoneConnected: readPhoneConnected(data.phoneConnected, false),
+        }
+    }
+    if (data.status === "connected") {
+        return {
+            status: "connected",
+            rev: readRev(data.rev, sinceRev),
+            phoneConnected: readPhoneConnected(data.phoneConnected, true),
+        }
+    }
+    if (data.status === "ready") {
+        const envelope = validatePairEnvelope(data.envelope)
+        const payload: SyncPayload = envelope.encrypted
+            ? decryptAnySyncPayload(envelope, session.key)
+            : validateSyncPayload(envelope.payload)
+        return {
+            status: "ready",
+            rev: readRev(data.rev, sinceRev + 1),
+            phoneConnected: readPhoneConnected(data.phoneConnected, true),
+            payload,
+        }
+    }
+    throw new Error("Unexpected pair status")
+}
+
+export async function closeQrPairSession(session: QrPairSession): Promise<void> {
+    try {
+        await fetch(
+            `${session.apiBaseUrl}/api/pair/${encodeURIComponent(session.code)}`,
+            requestInit("DELETE", {
+                Accept: "application/json",
+                Authorization: `Bearer ${session.pollToken}`,
+            }),
+        )
+    } catch {
+        // ignore cleanup failure on close
+    }
+}

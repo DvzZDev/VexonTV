@@ -1,0 +1,83 @@
+---
+import BaseLayout from "./BaseLayout.astro"
+
+interface Props {
+    title?: string
+    description?: string
+    backHref?: string
+    backLabel?: string
+    codeLabel?: string
+}
+
+const {
+    title = "Manage on phone — VexonTV",
+    description = "Manage your Samsung TV playlists right from your phone.",
+    backHref,
+    backLabel = "Playlists",
+    codeLabel,
+} = Astro.props
+---
+
+<BaseLayout title={title} description={description}>
+    <div
+        class="mx-auto flex min-h-dvh w-full max-w-[440px] flex-col px-5"
+        style="padding-top: calc(0.875rem + env(safe-area-inset-top, 0px)); padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));"
+    >
+        <header class="flex h-11 shrink-0 items-center justify-between gap-4">
+            {backHref ? (
+                <a
+                    href={backHref}
+                    class="pressable -ml-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-[15px] font-medium text-text hover:bg-white/[0.06]"
+                >
+                    <svg
+                        viewBox="0 0 24 24"
+                        class="h-5 w-5"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                    >
+                        <path d="m15 18-6-6 6-6"></path>
+                    </svg>
+                    {backLabel}
+                </a>
+            ) : (
+                <a
+                    href="/"
+                    class="inline-flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-text"
+                >
+                    <img
+                        src="/brand.png"
+                        alt=""
+                        width="24"
+                        height="24"
+                        class="h-6 w-6 object-contain"
+                    />
+                    VexonTV
+                </a>
+            )}
+
+            {codeLabel ? (
+                <a
+                    href="/sync"
+                    class="rounded-lg px-2 py-1 font-mono text-[12px] font-medium tracking-[0.08em] text-muted transition-colors hover:text-text"
+                >
+                    {codeLabel}
+                </a>
+            ) : (
+                <a
+                    href="/"
+                    class="text-[13px] font-medium text-muted transition-colors hover:text-text"
+                >
+                    Home
+                </a>
+            )}
+        </header>
+
+        <main class="mt-6 flex flex-1 flex-col">
+            <slot />
+        </main>
+    </div>
+</BaseLayout>

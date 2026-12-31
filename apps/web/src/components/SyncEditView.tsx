@@ -1,0 +1,335 @@
+import { Loader2 } from "lucide-preact"
+import { useEffect, useState } from "preact/hooks"
+import type { SyncSourceItem } from "@vexontv/shared"
+import {
+    hostOf,
+    isValidMac,
+    normalizePairCode,
+    normalizeSourceDraft,
+    normalizeSyncSourceItem,
+    originOf,
+    parsePortal,
+} from "@vexontv/shared"
+import {
+    displayName,
+    ensureSyncSession,
+    removeSourceLive,
+    safeGo,
+    sessionItems,
+    updateSourceLive,
+    vtNameForId,
+} from "../lib/syncSession"
+
+export default function SyncEditView({ code: rawCode, id }: { code: string; id: string }) {
+    const code = normalizePairCode(rawCode)
+    const [ready, setReady] = useState(false)
+    const [name, setName] = useState("")
+    const [m3uUrl, setM3uUrl] = useState("")
+    const [xtreamUrl, setXtreamUrl] = useState("")
+    const [xtreamUser, setXtreamUser] = useState("")
+    const [xtreamPass, setXtreamPass] = useState("")
+    const [stalkerUrl, setStalkerUrl] = useState("")
+    const [stalkerMac, setStalkerMac] = useState("")
+    const [error, setError] = useState<string | null>(null)
+
+    useEffect(() => {
+        let active = true
+        void ensureSyncSession(code).then((state) => {
+            if (!active) return
+            if (state !== "live") {
+                safeGo(`/sync/${encodeURIComponent(code)}`, { history: "replace" })
+                return
+            }
+            const found = sessionItems.value.find((entry) => entry.id === id)
+            if (found) {
+                setName(found.name ?? "")
+                setM3uUrl(found.url ?? "")
+                setXtreamUrl(found.origin ?? "")
+                setXtreamUser(found.user ?? "")
+                setXtreamPass(found.pass ?? "")
+                setStalkerUrl(found.origin ?? "")
+                setStalkerMac(found.mac ?? "")
+            }
+            setReady(true)
+        })
+        return () => {
+            active = false
+        }
+    }, [code, id])
+
+    if (!ready) {
+        return (
+            <div class="flex flex-1 flex-col items-center justify-center pb-16 text-muted">
+                <Loader2 size={22} class="animate-spin" aria-hidden="true" />
+            </div>
+        )
+    }
+
+    const item = sessionItems.value.find((entry) => entry.id === id) ?? null
+    if (!item) {
+        return (
+            <div class="flex flex-1 flex-col items-center justify-center pb-16 text-center">
+                <h1 class="text-[24px] font-semibold tracking-[-0.02em] text-text">
+                    Playlist not found
+                </h1>
+                <p class="mt-2 text-[15px] text-muted">It may have been removed from your TV.</p>
+                <a
+                    href={`/sync/${encodeURIComponent(code)}`}
+                    class="pressable mt-7 inline-flex h-11 items-center justify-center rounded-xl bg-surface px-5 text-[15px] font-medium text-text hover:bg-surface-hover backdrop-blur-md"
+                >
+                    Back to playlists
+                </a>
+            </div>
+        )
+    }
+
+    const isInlineM3u =
+        item.textOmitted ||
+        (item.kind === "m3u" && (item.source === "text" || (!item.url && item.text)))
+
+    function handleSave(event: Event): void {
+        event.preventDefault()
+        if (!item) return
+        const trimmedName = name.trim()
+
+        try {
+            let updated: SyncSourceItem
+            if (isInlineM3u) {
+                updated = normalizeSyncSourceItem({
+                    ...item,
+                    name: trimmedName || item.name || "Pasted list",
+                })
+            } else if (item.kind === "m3u") {
+                const url = m3uUrl.trim()
+                if (!url) {
+                    setError("Paste a playlist link.")
+                    return
+                }
+                if (!originOf(url)) {
+                    setError("Start the link with http:// or https://")
+                    return
+                }
+                const draft = normalizeSourceDraft({
+                    kind: "m3u",
+                    source: "url",
+                    url,
+                    name: trimmedName || hostOf(url),
+                })
+                updated = normalizeSyncSourceItem({
+                    ...draft,
+                    id: item.id,
+                    ...(item.channelCount !== undefined ? { channelCount: item.channelCount } : {}),
+                })
+            } else if (item.kind === "xtream") {
+                const portal = parsePortal(xtreamUrl.trim(), xtreamUser.trim(), xtreamPass)
+                if (!portal) {
+                    setError("Fill in server address, username, and password.")
+                    return
+                }
+                const draft = normalizeSourceDraft({
+                    kind: "xtream",
+                    source: "creds",
+                    origin: portal.origin,
+                    user: portal.user,
+                    pass: portal.pass,
+                    name: trimmedName || hostOf(portal.origin),
+                    ...(item.token ? { token: item.token } : {}),
+                    ...(item.endpoint ? { endpoint: item.endpoint } : {}),
+                })
+                updated = normalizeSyncSourceItem({
+                    ...draft,
+                    id: item.id,
+                    ...(item.channelCount !== undefined ? { channelCount: item.channelCount } : {}),
+                })
+            } else {
+                const origin = originOf(stalkerUrl.trim())
+                const mac = stalkerMac.trim().toUpperCase()
+                if (!origin) {
+                    setError("Start the server address with http:// or https://")
+                    return
+                }
+                if (!isValidMac(mac)) {
+                    setError("Use the format 00:1A:79:XX:XX:XX")
+                    return
+                }
+                const draft = normalizeSourceDraft({
+                    kind: "stalker",
+                    source: "mac",
+                    origin,
+                    mac,
+                    name: trimmedName || hostOf(origin),
+                    ...(item.token ? { token: item.token } : {}),
+                    ...(item.endpoint ? { endpoint: item.endpoint } : {}),
+                })
+                updated = normalizeSyncSourceItem({
+                    ...draft,
+                    id: item.id,
+                    ...(item.channelCount !== undefined ? { channelCount: item.channelCount } : {}),
+                })
+            }
+
+            updateSourceLive(updated)
+            safeGo(`/sync/${encodeURIComponent(code)}`)
+        } catch (caught) {
+            setError(caught instanceof Error ? caught.message : "Check the details and try again.")
+        }
+    }
+
+    function handleRemove(): void {
+        if (!item) return
+        removeSourceLive(item.id)
+        safeGo(`/sync/${encodeURIComponent(code)}`)
+    }
+
+    return (
+        <div class="flex flex-1 flex-col pb-28">
+            <h1
+                class="text-[30px] leading-[1.12] font-semibold tracking-[-0.03em] text-text"
+                style={{ viewTransitionName: vtNameForId(item.id) }}
+            >
+                {displayName(item)}
+            </h1>
+
+            <form id="sync-edit-form" class="mt-6 space-y-5" noValidate onSubmit={handleSave}>
+                <div class="ios-group">
+                    <label class="block px-4 py-3">
+                        <span class="block text-[12px] font-medium text-muted">Name</span>
+                        <input
+                            class="ios-input mt-1 h-7"
+                            value={name}
+                            placeholder="Living room"
+                            autoComplete="off"
+                            onInput={(event) => setName(event.currentTarget.value)}
+                        />
+                    </label>
+                </div>
+
+                {isInlineM3u ? (
+                    <p class="px-1 text-[13px] leading-relaxed text-faint">
+                        Uploaded playlist file — you can rename or remove it here.
+                    </p>
+                ) : item.kind === "m3u" ? (
+                    <div class="ios-group">
+                        <label class="block px-4 py-3">
+                            <span class="block text-[12px] font-medium text-muted">
+                                Playlist link
+                            </span>
+                            <input
+                                class="ios-input mt-1 h-7"
+                                type="url"
+                                value={m3uUrl}
+                                placeholder="https://example.com/list.m3u"
+                                autoComplete="off"
+                                autoCapitalize="none"
+                                autoCorrect="off"
+                                spellcheck={false}
+                                onInput={(event) => setM3uUrl(event.currentTarget.value)}
+                            />
+                        </label>
+                    </div>
+                ) : item.kind === "xtream" ? (
+                    <div class="ios-group">
+                        <label class="block px-4 py-3">
+                            <span class="block text-[12px] font-medium text-muted">
+                                Server address
+                            </span>
+                            <input
+                                class="ios-input mt-1 h-7"
+                                type="url"
+                                value={xtreamUrl}
+                                placeholder="http://server.example:8080"
+                                autoComplete="off"
+                                autoCapitalize="none"
+                                autoCorrect="off"
+                                spellcheck={false}
+                                onInput={(event) => setXtreamUrl(event.currentTarget.value)}
+                            />
+                        </label>
+                        <label class="block px-4 py-3">
+                            <span class="block text-[12px] font-medium text-muted">Username</span>
+                            <input
+                                class="ios-input mt-1 h-7"
+                                value={xtreamUser}
+                                placeholder="Your username"
+                                autoComplete="off"
+                                autoCapitalize="none"
+                                autoCorrect="off"
+                                spellcheck={false}
+                                onInput={(event) => setXtreamUser(event.currentTarget.value)}
+                            />
+                        </label>
+                        <label class="block px-4 py-3">
+                            <span class="block text-[12px] font-medium text-muted">Password</span>
+                            <input
+                                class="ios-input mt-1 h-7"
+                                type="password"
+                                value={xtreamPass}
+                                placeholder="Your password"
+                                autoComplete="off"
+                                onInput={(event) => setXtreamPass(event.currentTarget.value)}
+                            />
+                        </label>
+                    </div>
+                ) : (
+                    <div class="ios-group">
+                        <label class="block px-4 py-3">
+                            <span class="block text-[12px] font-medium text-muted">
+                                Server address
+                            </span>
+                            <input
+                                class="ios-input mt-1 h-7"
+                                type="url"
+                                value={stalkerUrl}
+                                placeholder="http://portal.example"
+                                autoComplete="off"
+                                autoCapitalize="none"
+                                autoCorrect="off"
+                                spellcheck={false}
+                                onInput={(event) => setStalkerUrl(event.currentTarget.value)}
+                            />
+                        </label>
+                        <label class="block px-4 py-3">
+                            <span class="block text-[12px] font-medium text-muted">Device MAC</span>
+                            <input
+                                class="ios-input mt-1 h-7 font-mono uppercase"
+                                value={stalkerMac}
+                                placeholder="00:1A:79:XX:XX:XX"
+                                autoComplete="off"
+                                autoCapitalize="characters"
+                                autoCorrect="off"
+                                spellcheck={false}
+                                onInput={(event) => setStalkerMac(event.currentTarget.value)}
+                            />
+                        </label>
+                    </div>
+                )}
+
+                {error && (
+                    <p role="alert" class="px-1 text-[14px] leading-snug text-red-300">
+                        {error}
+                    </p>
+                )}
+
+                <div class="ios-group">
+                    <button
+                        type="button"
+                        onClick={handleRemove}
+                        class="flex h-12 w-full items-center justify-center px-4 text-[16px] font-medium text-red-300 transition-colors hover:bg-red-500/10 active:bg-red-500/15"
+                    >
+                        Remove from TV
+                    </button>
+                </div>
+            </form>
+
+            <div class="mobile-dock">
+                <button
+                    type="submit"
+                    form="sync-edit-form"
+                    class="pressable inline-flex h-[52px] w-full items-center justify-center rounded-2xl bg-accent px-5 text-[16px] font-semibold text-accent-ink hover:opacity-92"
+                >
+                    Save
+                </button>
+            </div>
+        </div>
+    )
+}

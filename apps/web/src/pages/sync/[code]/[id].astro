@@ -1,0 +1,20 @@
+---
+import { formatPairCode, normalizePairCode } from "@vexontv/shared"
+import SyncLayout from "../../../layouts/SyncLayout.astro"
+import SyncEditView from "../../../components/SyncEditView"
+
+export const prerender = false
+
+const rawCode = typeof Astro.params.code === "string" ? Astro.params.code : ""
+const code = normalizePairCode(rawCode)
+const id = typeof Astro.params.id === "string" ? Astro.params.id : ""
+---
+
+<SyncLayout
+    title="Edit playlist — VexonTV"
+    backHref={`/sync/${encodeURIComponent(code)}`}
+    backLabel="Playlists"
+    codeLabel={code ? formatPairCode(code) : undefined}
+>
+    <SyncEditView client:load code={code} id={id} />
+</SyncLayout>
