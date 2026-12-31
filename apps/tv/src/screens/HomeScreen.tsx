@@ -79,6 +79,15 @@ function formatNowClock(now: Date): { time: string; date: string } {
     return { time, date }
 }
 
+function formatMediaTime(seconds: number): string {
+    const total = Math.max(0, Math.floor(seconds))
+    const hrs = Math.floor(total / 3600)
+    const mins = Math.floor((total % 3600) / 60)
+    const secs = total % 60
+    const pad = (n: number) => String(n).padStart(2, "0")
+    return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`
+}
+
 function TileArt({ src, name, large = false }: { src?: string; name: string; large?: boolean }) {
     const [broken, setBroken] = useState(false)
     useEffect(() => {
@@ -282,17 +291,17 @@ function FavoriteCompactCard({
                     </div>
                 </div>
             </div>
-            <div
-                aria-hidden="true"
-                class="h-[3px] w-full overflow-hidden rounded-full bg-white/[0.1]"
-            >
-                {progress !== null && (
+            {progress !== null && (
+                <div
+                    aria-hidden="true"
+                    class="h-[3.5px] w-full overflow-hidden rounded-full bg-white/18"
+                >
                     <div
-                        class="h-full rounded-full bg-white/75"
+                        class="h-full rounded-full bg-white/90"
                         style={{ width: `${progress}%` }}
                     />
-                )}
-            </div>
+                </div>
+            )}
         </button>
     )
 }
@@ -343,6 +352,11 @@ export function HomeScreen() {
     const [railEpg, setRailEpg] = useState<Record<string, Program | null>>({})
     const [scrollDim, setScrollDim] = useState(0)
     const [homeMuted, setHomeMuted] = useState(true)
+    const [mediaProgress, setMediaProgress] = useState<{
+        pct: number
+        current: string
+        total: string
+    } | null>(null)
 
     const heroStageRef = useRef<HTMLDivElement>(null)
     const itemRefs = useRef<Record<string, HTMLElement | null>>({})
@@ -377,6 +391,37 @@ export function HomeScreen() {
     const spotlightUrl = spotlightEntry?.channel.url ?? ""
     const spotlightSourceId = spotlightEntry?.sourceId ?? ""
     const spotlightKey = spotlightEntry ? channelKey(spotlightEntry.channel) : ""
+
+    // Track real playback progress for finite preview streams (e.g. VOD/HLS test streams without EPG).
+    useEffect(() => {
+        if (hardware || !isPreviewing || currentPreviewStatus !== "playing") {
+            setMediaProgress(null)
+            return
+        }
+        const videoEl = document.getElementById("videoPlayer") as HTMLVideoElement | null
+        if (!videoEl) return
+        const sync = () => {
+            const dur = videoEl.duration
+            const cur = videoEl.currentTime
+            if (!Number.isFinite(dur) || dur <= 0 || !Number.isFinite(cur)) {
+                setMediaProgress(null)
+                return
+            }
+            const pct = Math.max(0, Math.min(100, (cur / dur) * 100))
+            setMediaProgress({
+                pct,
+                current: formatMediaTime(cur),
+                total: formatMediaTime(dur),
+            })
+        }
+        sync()
+        const timer = setInterval(sync, 500)
+        videoEl.addEventListener("timeupdate", sync)
+        return () => {
+            clearInterval(timer)
+            videoEl.removeEventListener("timeupdate", sync)
+        }
+    }, [hardware, isPreviewing, currentPreviewStatus, spotlightUrl])
 
     function measureHeroRect(): PlayerRect | null {
         const el = heroStageRef.current
@@ -967,19 +1012,33 @@ export function HomeScreen() {
                                     {heroMetaParts.join(" · ")}
                                 </p>
 
-                                <div class="mt-3 max-w-[440px]">
-                                    <div class="h-[3px] w-full overflow-hidden rounded-full bg-white/20">
-                                        <div
-                                            class="h-full rounded-full bg-white transition-[width] duration-300"
-                                            style={{ width: `${epgProgress ?? 0}%` }}
-                                        />
+                                {(epgProgress !== null || mediaProgress !== null || epgNext) && (
+                                    <div class="mt-3 max-w-[440px]">
+                                        {(epgProgress !== null || mediaProgress !== null) && (
+                                            <div class="flex items-center gap-3">
+                                                <div class="h-[4px] flex-1 overflow-hidden rounded-full bg-white/24">
+                                                    <div
+                                                        class="h-full rounded-full bg-white transition-[width] duration-300"
+                                                        style={{
+                                                            width: `${epgProgress ?? mediaProgress?.pct ?? 0}%`,
+                                                        }}
+                                                    />
+                                                </div>
+                                                {epgProgress === null && mediaProgress && (
+                                                    <span class="shrink-0 text-[11px] font-medium tabular-nums text-white/65">
+                                                        {mediaProgress.current} /{" "}
+                                                        {mediaProgress.total}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
+                                        {epgNext && (
+                                            <p class="mt-1.5 truncate text-[12px] text-white/55">
+                                                Up next: {epgNext.title}
+                                            </p>
+                                        )}
                                     </div>
-                                    {epgNext && (
-                                        <p class="mt-1.5 truncate text-[12px] text-white/55">
-                                            Up next: {epgNext.title}
-                                        </p>
-                                    )}
-                                </div>
+                                )}
 
                                 <div class="mt-6 flex flex-wrap items-center gap-3">
                                     <button
