@@ -120,6 +120,12 @@ function payloadByteLength(payload: SyncPayload): number {
 }
 
 const MAX_SYNC_SOURCE_ID_CHARS = 120
+const SYNC_SOURCE_ID_PATTERN = /^[A-Za-z0-9._:-]{1,120}$/
+const FORBIDDEN_SYNC_SOURCE_IDS: ReadonlySet<string> = new Set([
+    "__proto__",
+    "constructor",
+    "prototype",
+])
 
 function readOptionalChannelCount(record: Record<string, unknown>): number | undefined {
     const value = record.channelCount
@@ -139,6 +145,12 @@ export function normalizeSyncSourceItem(input: unknown): SyncSourceItem {
     if (!id) throw new Error("Sync source id is required")
     if (id.length > MAX_SYNC_SOURCE_ID_CHARS) {
         throw new Error(`Sync source id cannot exceed ${MAX_SYNC_SOURCE_ID_CHARS} characters`)
+    }
+    if (FORBIDDEN_SYNC_SOURCE_IDS.has(id)) {
+        throw new Error("Sync source id is not allowed")
+    }
+    if (!SYNC_SOURCE_ID_PATTERN.test(id)) {
+        throw new Error("Sync source id contains invalid characters")
     }
     const channelCount = readOptionalChannelCount(record)
 

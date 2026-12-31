@@ -18,7 +18,14 @@ const {
 } = Astro.props
 ---
 
-<BaseLayout title={title} description={description}>
+<BaseLayout
+    title={title}
+    description={description}
+    noindex={true}
+    noReferrer={true}
+    preloadBackdrop={false}
+    omitCanonical={true}
+>
     <div
         class="mx-auto flex min-h-dvh w-full max-w-[440px] flex-col px-5"
         style="padding-top: calc(0.875rem + env(safe-area-inset-top, 0px)); padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));"

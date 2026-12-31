@@ -231,6 +231,34 @@ describe("SyncStateV2", () => {
         ).toThrow("Sync source id cannot exceed 120 characters")
     })
 
+    it("rejects prototype-pollution keys and unsafe source ids", () => {
+        for (const id of ["__proto__", "constructor", "prototype"]) {
+            expect(() =>
+                normalizeSyncSourceItem({
+                    id,
+                    kind: "m3u",
+                    url: "http://panel.example/list.m3u",
+                }),
+            ).toThrow("Sync source id is not allowed")
+        }
+        for (const id of ["bad id", "bad/id", "bad!id", "bad\nid", "bad&#id"]) {
+            expect(() =>
+                normalizeSyncSourceItem({
+                    id,
+                    kind: "m3u",
+                    url: "http://panel.example/list.m3u",
+                }),
+            ).toThrow("Sync source id contains invalid characters")
+        }
+        expect(
+            normalizeSyncSourceItem({
+                id: "src_1.test:abc-DEF",
+                kind: "m3u",
+                url: "http://panel.example/list.m3u",
+            }).id,
+        ).toBe("src_1.test:abc-DEF")
+    })
+
     it("rejects more than the maximum number of sources", () => {
         const sources = Array.from({ length: MAX_SYNC_SOURCES + 1 }, (_, index) => ({
             id: `src-${index}`,

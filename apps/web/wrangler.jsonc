@@ -3,14 +3,23 @@
     "name": "vexontv-web",
     "compatibility_date": "2026-12-17",
     "compatibility_flags": ["nodejs_compat"],
+    // Astro 6 / @astrojs/cloudflare v13 unified entrypoint (builds into dist/server/entry.mjs,
+    // served with static assets from dist/client). Do NOT point main at dist directly: the
+    // Cloudflare Vite plugin resolves main before Astro emits the build output.
+    "main": "@astrojs/cloudflare/entrypoints/server",
     "assets": {
-        "directory": "./dist",
+        "directory": "./dist/client",
         "binding": "ASSETS",
     },
     "kv_namespaces": [
         {
+            // Ephemeral pairing sessions (burn-after-reading + TTL).
+            // Forks / other Cloudflare accounts must override this id with their own PAIR_KV namespace:
+            //   wrangler kv namespace create PAIR_KV
             "binding": "PAIR_KV",
             "id": "41e3d4d737264f778c285d88cd634250",
         },
     ],
+    // Custom domain route (optional). Left disabled so `wrangler dev` keeps a local origin.
+    // routes: [{ "pattern": "vexontv.app", "custom_domain": true }],
 }

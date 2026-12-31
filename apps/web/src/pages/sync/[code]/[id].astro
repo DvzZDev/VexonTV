@@ -1,5 +1,5 @@
 ---
-import { formatPairCode, normalizePairCode } from "@vexontv/shared"
+import { formatPairCode, isValidPairCode, normalizePairCode } from "@vexontv/shared"
 import SyncLayout from "../../../layouts/SyncLayout.astro"
 import SyncEditView from "../../../components/SyncEditView"
 
@@ -7,6 +7,7 @@ export const prerender = false
 
 const rawCode = typeof Astro.params.code === "string" ? Astro.params.code : ""
 const code = normalizePairCode(rawCode)
+if (!isValidPairCode(code)) return Astro.redirect("/sync", 302)
 const id = typeof Astro.params.id === "string" ? Astro.params.id : ""
 ---
 

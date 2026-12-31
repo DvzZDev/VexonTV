@@ -53,52 +53,107 @@ export interface LiveUrlInfo {
 }
 
 const MAC_PATTERN = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i
+const XTREAM_PORTAL_PATH_PATTERN = /^\/(?:get|player_api|panel_api)\.php$/i
+const RELATIVE_ENDPOINT_PATTERN = /^\/(?!\/)[^\s\\]*$/
+
+function hasControlChar(value: string): boolean {
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index)
+        if (code <= 0x1f || code === 0x7f) return true
+    }
+    return false
+}
+
+export function safeDecodeURIComponent(value: string): string {
+    try {
+        return decodeURIComponent(value)
+    } catch {
+        return value
+    }
+}
+
+export function parseHttpUrl(raw?: string): URL | null {
+    if (typeof raw !== "string") return null
+    const trimmed = raw.trim()
+    if (!trimmed) return null
+    if (trimmed.includes("\\")) return null
+    if (hasControlChar(trimmed)) return null
+    let parsed: URL
+    try {
+        parsed = new URL(trimmed)
+    } catch {
+        return null
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null
+    if (parsed.username !== "" || parsed.password !== "") return null
+    if (!parsed.hostname) return null
+    return parsed
+}
 
 export function originOf(url?: string): string | null {
-    const match = (url || "").match(/^https?:\/\/[^/?#]+/i)
-    return match ? match[0] : null
+    return parseHttpUrl(url)?.origin ?? null
 }
 
 export function hostOf(url?: string): string {
-    const match = (url || "").match(/^https?:\/\/([^/?#]+)/i)
-    return match ? match[1] : "Lista"
+    return parseHttpUrl(url)?.host ?? "Lista"
 }
 
 export function isValidMac(mac: string): boolean {
     return typeof mac === "string" && MAC_PATTERN.test(mac.trim())
 }
 
+function readQueryCredentials(search: string): { user: string; pass: string } | null {
+    const raw = search.startsWith("?") ? search.slice(1) : search
+    let user: string | null = null
+    let pass: string | null = null
+    for (const part of raw.split("&")) {
+        if (!part) continue
+        const separator = part.indexOf("=")
+        if (separator < 0) continue
+        const key = safeDecodeURIComponent(part.slice(0, separator)).toLowerCase()
+        const value = part.slice(separator + 1)
+        if (key === "username" && user === null) {
+            user = safeDecodeURIComponent(value)
+        } else if (key === "password" && pass === null) {
+            pass = safeDecodeURIComponent(value)
+        }
+    }
+    if (!user || !pass) return null
+    return { user, pass }
+}
+
 export function parseXtreamUrl(url?: string): XtreamPortal | null {
-    if (!url || !/^https?:\/\/[^/?#]+\/(?:get|player_api|panel_api)\.php/i.test(url)) return null
-    const origin = originOf(url)
-    const user = url.match(/[?&]username=([^&]*)/i)
-    const pass = url.match(/[?&]password=([^&]*)/i)
-    if (!origin || !user || !pass || !user[1] || !pass[1]) return null
+    const parsed = parseHttpUrl(url)
+    if (!parsed) return null
+    if (!XTREAM_PORTAL_PATH_PATTERN.test(parsed.pathname)) return null
+    const credentials = readQueryCredentials(parsed.search)
+    if (!credentials) return null
     return {
-        origin,
-        user: decodeURIComponent(user[1]),
-        pass: decodeURIComponent(pass[1]),
+        origin: parsed.origin,
+        user: credentials.user,
+        pass: credentials.pass,
     }
 }
 
 export function parsePortal(url: string, user?: string, pass?: string): XtreamPortal | null {
-    const parsed = parseXtreamUrl(url)
-    if (parsed) return parsed
-    const origin = originOf(url)
-    if (!origin || !user || !pass) return null
-    return { origin, user, pass }
+    if (typeof user === "string" && user.trim() && typeof pass === "string" && pass) {
+        const origin = originOf(url)
+        if (!origin) return null
+        return { origin, user, pass }
+    }
+    return parseXtreamUrl(url)
 }
 
 export function parseLiveUrl(url?: string): LiveUrlInfo | null {
-    const match = (url || "").match(
-        /^(https?:\/\/[^/?#]+)\/live\/([^/]+)\/([^/]+)\/([^/.]+)\.(?:ts|m3u8)/i,
-    )
+    const parsed = parseHttpUrl(url)
+    if (!parsed) return null
+    const match = parsed.pathname.match(/^\/live\/([^/]+)\/([^/]+)\/([^/.]+)\.(?:ts|m3u8)$/i)
     if (!match) return null
     return {
-        origin: match[1],
-        user: decodeURIComponent(match[2]),
-        pass: decodeURIComponent(match[3]),
-        id: match[4],
+        origin: parsed.origin,
+        user: safeDecodeURIComponent(match[1]),
+        pass: safeDecodeURIComponent(match[2]),
+        id: match[3],
     }
 }
 
@@ -178,6 +233,22 @@ function readString(record: Record<string, unknown>, key: string): string {
     return value.trim()
 }
 
+function readRawString(record: Record<string, unknown>, key: string): string {
+    const value = record[key]
+    if (value === undefined || value === null) return ""
+    if (typeof value !== "string") throw new Error(`Source field "${key}" must be a string`)
+    return value
+}
+
+function validateEndpoint(endpoint: string, kind: string): string | undefined {
+    if (!endpoint) return undefined
+    const isRelative = RELATIVE_ENDPOINT_PATTERN.test(endpoint) && !hasControlChar(endpoint)
+    if (!parseHttpUrl(endpoint) && !isRelative) {
+        throw new Error(`${kind} endpoint must start with http:// or https://`)
+    }
+    return endpoint
+}
+
 export function normalizeSourceDraft(input: unknown): SourceDraft {
     const record = asRecord(input)
     const kind = readString(record, "kind")
@@ -187,7 +258,7 @@ export function normalizeSourceDraft(input: unknown): SourceDraft {
     const text = readString(record, "text")
     const origin = readString(record, "origin")
     const user = readString(record, "user")
-    const pass = readString(record, "pass")
+    const pass = readRawString(record, "pass")
     const mac = readString(record, "mac")
     const token = readString(record, "token")
     const endpoint = readString(record, "endpoint")
@@ -208,30 +279,33 @@ export function normalizeSourceDraft(input: unknown): SourceDraft {
 
     if (kind === "xtream") {
         if (!origin) throw new Error("Xtream source needs a portal origin")
-        if (!originOf(origin))
+        const normalizedOrigin = originOf(origin)
+        if (!normalizedOrigin)
             throw new Error("Xtream portal origin must start with http:// or https://")
         if (!user) throw new Error("Xtream source needs a username")
         if (!pass) throw new Error("Xtream source needs a password")
         const draft: SourceDraft = {
             kind,
             source: source || (url ? "url" : "creds"),
-            origin,
+            origin: normalizedOrigin,
             user,
             pass,
-            name: name || hostOf(origin),
+            name: name || hostOf(normalizedOrigin),
         }
         if (url) {
             if (!originOf(url)) throw new Error("Xtream URL must start with http:// or https://")
             draft.url = url
         }
         if (token) draft.token = token
-        if (endpoint) draft.endpoint = endpoint
+        const validEndpoint = validateEndpoint(endpoint, "Xtream")
+        if (validEndpoint) draft.endpoint = validEndpoint
         return draft
     }
 
     if (kind === "stalker") {
         if (!origin) throw new Error("Stalker source needs a portal origin")
-        if (!originOf(origin))
+        const normalizedOrigin = originOf(origin)
+        if (!normalizedOrigin)
             throw new Error("Stalker portal origin must start with http:// or https://")
         const normalizedMac = mac.toUpperCase()
         if (!isValidMac(normalizedMac)) {
@@ -240,12 +314,13 @@ export function normalizeSourceDraft(input: unknown): SourceDraft {
         const draft: SourceDraft = {
             kind,
             source: source || "mac",
-            origin,
+            origin: normalizedOrigin,
             mac: normalizedMac,
-            name: name || hostOf(origin),
+            name: name || hostOf(normalizedOrigin),
         }
         if (token) draft.token = token
-        if (endpoint) draft.endpoint = endpoint
+        const validEndpoint = validateEndpoint(endpoint, "Stalker")
+        if (validEndpoint) draft.endpoint = validEndpoint
         return draft
     }
 

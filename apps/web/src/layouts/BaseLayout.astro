@@ -5,11 +5,19 @@ import "../styles/global.css"
 interface Props {
     title?: string
     description?: string
+    noindex?: boolean
+    noReferrer?: boolean
+    preloadBackdrop?: boolean
+    omitCanonical?: boolean
 }
 
 const {
     title = "VexonTV — Watch your playlists on Samsung TV",
     description = "A fast, clean live TV player for Samsung TVs. Send your playlists straight from your phone in seconds.",
+    noindex = false,
+    noReferrer = false,
+    preloadBackdrop = true,
+    omitCanonical = false,
 } = Astro.props
 
 const site = Astro.site ?? new URL("https://vexontv.app")
@@ -26,17 +34,21 @@ const canonical = new URL(Astro.url.pathname, site)
         />
         <meta name="color-scheme" content="dark" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        <link rel="preload" as="image" href="/backdrop.png" fetchpriority="high" />
+        {noindex ? <meta name="robots" content="noindex, nofollow" /> : null}
+        {noReferrer ? <meta name="referrer" content="no-referrer" /> : null}
+        {preloadBackdrop ? (
+            <link rel="preload" as="image" href="/backdrop.png" fetchpriority="high" />
+        ) : null}
         <link rel="icon" type="image/png" href="/favicon.png" />
         <link rel="apple-touch-icon" href="/favicon.png" />
         <title>{title}</title>
         <meta name="description" content={description} />
-        <link rel="canonical" href={canonical.href} />
+        {omitCanonical ? null : <link rel="canonical" href={canonical.href} />}
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="VexonTV" />
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
-        <meta property="og:url" content={canonical.href} />
+        {omitCanonical ? null : <meta property="og:url" content={canonical.href} />}
         <meta name="twitter:card" content="summary" />
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />

@@ -5,9 +5,13 @@ on:
         branches: [main, v2]
     pull_request:
 
+permissions:
+    contents: read
+
 jobs:
     test:
         runs-on: ubuntu-latest
+        timeout-minutes: 15
         steps:
             - uses: actions/checkout@v4
             - uses: pnpm/action-setup@v4

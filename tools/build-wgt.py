@@ -21,8 +21,10 @@ def main():
             raise SystemExit('missing apps/tv/' + folder)
         entries.append((path, folder))
 
-    for dirpath, _, names in os.walk(DIST):
-        for name in sorted(names):
+    for dirpath, dirs, names in os.walk(DIST):
+        dirs.sort()
+        names.sort()
+        for name in names:
             if name.startswith('.') or name == OUTPUT:
                 continue
             path = os.path.join(dirpath, name)
