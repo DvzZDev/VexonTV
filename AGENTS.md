@@ -97,6 +97,19 @@ tools/
 7. **Keep `.wgt` `file://` compatibility**: `base: "./"` + `vite-plugin-singlefile` in `apps/tv/vite.config.ts` prevents broken relative ES module fetches on `file://`.
 8. **Code style:** 4 spaces, double quotes, no semicolons, 100 columns (Prettier). Always use `import type` for type-only imports. Avoid `any` and empty `catch` blocks (`// ignore`).
 
+## Design Language & Theme Invariants
+
+1. **No CSS `:hover` on TV controls.** This is a 10-foot Samsung Tizen TV UI controlled via D-pad remote — there is no mouse pointer hover. The single interactive highlight state is D-pad focus (`.tv-pill-focused`, `.tv-card-focused`, `data-focused="true"`). Adding `hover:` / `group-hover:` utilities creates confusing double highlights where one item looks focused under the cursor while another holds D-pad focus.
+2. **Never conflate Primary/Preselected actions with Focus.** A resting primary CTA (e.g., `Resume`, `Save`, `Open Live TV`) or active route indicator MUST use the primary tokens (`--t-primary-bg`, `--t-primary-text`, `--t-primary-border`, class `.tv-pill-primary` in `@layer components`). Interactive D-pad focus MUST use the focus tokens (`--t-focus-bg`, `--t-focus-text`, `--t-focus-ring`, unlayered class `.tv-pill-focused`). Never reuse `--t-focus-bg` for resting primary or active states.
+3. **Focus must be a bold, direct color from the theme's accent family:**
+    - `midnight` (`#8ab4f8`): primary `#f3f5f8` / `#080a0f`, focus `#2563eb` / `#ffffff`.
+    - `obsidian` (`#e4e4e7`): monochrome theme — primary drops to elevated zinc `#27272a` / `#f7f7f8` with `rgba(255, 255, 255, 0.34)` border so it never clashes with `#ffffff` / `#060608` focus.
+    - `aurora` (`#2dd4bf`): primary `#eef9f7` / `#041312`, focus `#2dd4bf` / `#041312`.
+    - `amber` (`#febc06`): primary `#f8f5ef` / `#120d05`, focus `#febc06` / `#120d05`.
+4. **Unified card surface (`.tv-card` + `.tv-card-focused`):** All cards across Home and Sources share `.tv-card` (`@layer components`: `--t-panel-bg`, `1px solid --t-line-2`, `rounded-[18px]`, `backdrop-filter: blur(12px)`) and unlayered `.tv-card-focused` (`border-color: --t-accent`, `--t-shadow-card-focus` with a single seamless `inset 0 0 0 1px --t-accent` ring — never add an outer `0 0 0 2px` ring on top of a border or you get a double border).
+5. **Keep `.tv-pill-primary` and `.tv-card` in `@layer components` and `.tv-pill-focused` / `.tv-card-focused` unlayered** in `apps/tv/src/styles/app.css` so D-pad focus always overrides resting styles cleanly.
+6. **Zero-layout-shift slots on dynamic views:** Reserve fixed heights for changing content slots (e.g., Home hero `[chips + title]` group `h-[136px] lg:h-[152px] flex flex-col justify-end` so slack stays above the chips on 1-line titles, badge row `h-7`, 2-line clamped title `max-h-[96px] lg:max-h-[112px]`, subtitle `h-6`, progress/up-next slot `h-[44px]`) so long channel names or EPG/preview status updates never shift buttons or shelves.
+
 ## Open Notes / Pre-Release Verification
 
 - **Real-TV check needed before v2.0.0:** confirm on target Samsung Tizen hardware that (a) inline `<script type="module">` output from `vite-plugin-singlefile` executes cleanly from `file://` inside the `.wgt`, (b) Tailwind v4 CSS (`@layer`, `@property`, `color-mix`) renders as expected, and (c) AVPlay hardware playback + `setDisplayMethod` modes work as expected.
