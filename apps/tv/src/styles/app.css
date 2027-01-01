@@ -197,6 +197,111 @@
     background: rgba(255, 255, 255, 0.28);
 }
 
+/* Horizontal carousel viewport with true-transparent edge mask fades (keeps backdrop visible). */
+.tv-carousel-viewport {
+    --carousel-fade: 88px;
+    -webkit-mask-image:
+        linear-gradient(
+            90deg,
+            transparent 0px,
+            rgba(0, 0, 0, 0.28) calc(var(--carousel-fade) * 0.32),
+            rgba(0, 0, 0, 0.74) calc(var(--carousel-fade) * 0.68),
+            #000 var(--carousel-fade),
+            #000 100%
+        ),
+        linear-gradient(
+            90deg,
+            #000 0%,
+            #000 calc(100% - var(--carousel-fade)),
+            rgba(0, 0, 0, 0.74) calc(100% - var(--carousel-fade) * 0.68),
+            rgba(0, 0, 0, 0.28) calc(100% - var(--carousel-fade) * 0.32),
+            transparent 100%
+        );
+    -webkit-mask-size: calc(100% + var(--carousel-fade)) 100%;
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-position:
+        calc(var(--carousel-fade) * -1) 0,
+        0px 0;
+    -webkit-mask-composite: source-in;
+    mask-image:
+        linear-gradient(
+            90deg,
+            transparent 0px,
+            rgba(0, 0, 0, 0.28) calc(var(--carousel-fade) * 0.32),
+            rgba(0, 0, 0, 0.74) calc(var(--carousel-fade) * 0.68),
+            #000 var(--carousel-fade),
+            #000 100%
+        ),
+        linear-gradient(
+            90deg,
+            #000 0%,
+            #000 calc(100% - var(--carousel-fade)),
+            rgba(0, 0, 0, 0.74) calc(100% - var(--carousel-fade) * 0.68),
+            rgba(0, 0, 0, 0.28) calc(100% - var(--carousel-fade) * 0.32),
+            transparent 100%
+        );
+    mask-size: calc(100% + var(--carousel-fade)) 100%;
+    mask-repeat: no-repeat;
+    mask-position:
+        calc(var(--carousel-fade) * -1) 0,
+        0px 0;
+    mask-composite: intersect;
+    transition:
+        mask-position 240ms var(--ease-tv),
+        -webkit-mask-position 240ms var(--ease-tv);
+}
+
+.tv-carousel-viewport[data-fade-left="true"] {
+    -webkit-mask-position:
+        0px 0,
+        0px 0;
+    mask-position:
+        0px 0,
+        0px 0;
+}
+
+.tv-carousel-viewport[data-fade-right="true"] {
+    -webkit-mask-position:
+        calc(var(--carousel-fade) * -1) 0,
+        calc(var(--carousel-fade) * -1) 0;
+    mask-position:
+        calc(var(--carousel-fade) * -1) 0,
+        calc(var(--carousel-fade) * -1) 0;
+}
+
+.tv-carousel-viewport[data-fade-left="true"][data-fade-right="true"] {
+    -webkit-mask-position:
+        0px 0,
+        calc(var(--carousel-fade) * -1) 0;
+    mask-position:
+        0px 0,
+        calc(var(--carousel-fade) * -1) 0;
+}
+
+/* Marquee title viewport with true-transparent edge fades on both sides while scrolling. */
+.tv-marquee-viewport {
+    --marquee-fade-left: 10px;
+    --marquee-fade-right: 24px;
+    -webkit-mask-image: linear-gradient(
+        90deg,
+        transparent 0px,
+        rgba(0, 0, 0, 0.45) calc(var(--marquee-fade-left) * 0.5),
+        #000 var(--marquee-fade-left),
+        #000 calc(100% - var(--marquee-fade-right)),
+        rgba(0, 0, 0, 0.45) calc(100% - var(--marquee-fade-right) * 0.5),
+        transparent 100%
+    );
+    mask-image: linear-gradient(
+        90deg,
+        transparent 0px,
+        rgba(0, 0, 0, 0.45) calc(var(--marquee-fade-left) * 0.5),
+        #000 var(--marquee-fade-left),
+        #000 calc(100% - var(--marquee-fade-right)),
+        rgba(0, 0, 0, 0.45) calc(100% - var(--marquee-fade-right) * 0.5),
+        transparent 100%
+    );
+}
+
 ::view-transition-group(.tv-vt-scrim) {
     z-index: 40;
 }
@@ -222,6 +327,9 @@
     .tv-pill-focused,
     .tv-card-focused {
         transform: none;
+        transition: none;
+    }
+    .tv-carousel-viewport {
         transition: none;
     }
     .tv-scrim-in,
