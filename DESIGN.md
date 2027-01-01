@@ -24,7 +24,11 @@ colors:
   on-accent: "#070a10"
   ok: "#2ee6a6"                        # active source / connected phone / valid detection
   warn: "#f6c445"                      # insecure http:// relay / expired QR code
-  danger: "#f87171"                    # errors / confirm remove
+  danger: "#f87171"                    # errors / destructive resting text
+  danger-soft: "rgba(248, 113, 113, 0.14)"
+  danger-border: "rgba(248, 113, 113, 0.38)"
+  danger-focus-bg: "#dc2626"           # destructive D-pad focus fill (#e11d48 on aurora)
+  danger-focus-text: "#ffffff"         # destructive D-pad focus ink
   live: "#ef4444"                      # live TV indicator dot
   primary-bg: "#f3f5f8"                # resting primary / preselected pill fill (distinct from focus)
   primary-text: "#080a0f"              # resting primary pill ink
@@ -250,8 +254,19 @@ components:
     borderColor: "{colors.line-2}"
     typography: "{typography.button-md}"
     rounded: "{rounded.pill}"
-    height: "44px"
-    padding: "0px 20px"
+    height: "48px"
+    padding: "0px 24px"
+
+  button-card-danger:
+    backgroundColor: "{colors.danger-soft}"
+    borderColor: "{colors.danger-border}"
+    textColor: "{colors.danger}"
+    focusedBackgroundColor: "{colors.danger-focus-bg}"
+    focusedTextColor: "{colors.danger-focus-text}"
+    typography: "{typography.button-md}"
+    rounded: "{rounded.pill}"
+    height: "48px"
+    padding: "0px 24px"
 
   button-card-use:
     backgroundColor: "rgba(138, 180, 248, 0.18)"
@@ -386,6 +401,7 @@ Source of truth: [`apps/tv/src/styles/themes.css`](apps/tv/src/styles/themes.css
 - **Resting primary / preselected action (`.tv-pill-primary`):** `{colors.primary-bg}` fill with `{colors.primary-text}` ink and `{colors.primary-border}` border. In `obsidian` (monochrome), primary drops to `#27272a` with `#f7f7f8` ink so it never clashes with pure white focus.
 - **Interactive D-pad focus (`.tv-pill-focused` / `.tv-card-focused`):** bold, direct accent-family fill on pills (`{colors.focus-bg}` / `{colors.focus-text}` — `#2563eb` midnight, `#ffffff` obsidian, `#2dd4bf` aurora, `#febc06` amber) with `--t-shadow-focus` and `scale(1.02)`; single seamless `2px` accent border on cards (`border-accent` + `inset 0 0 0 1px var(--t-accent)`). **No CSS `:hover` styles on TV controls** — D-pad focus is the sole interactive highlight state. **Never** reuse `--t-focus-bg` for resting primary or active states.
 - **Accent (`--t-accent`):** protocol kickers (`M3U`, `Xtream`, `Stalker`), focused borders/rings, active tab indicator when focused, progress bars, and subtle proxy chip gradient.
+- **Destructive actions (`.tv-pill-danger` / `.tv-pill-danger-focused`):** resting uses `{colors.danger-soft}` fill, `{colors.danger-border}` border, and `{colors.danger}` ink (e.g., `Remove`, `Confirm Remove`). On D-pad focus, switches to bold `{colors.danger-focus-bg}` / `{colors.danger-focus-text}` (`#dc2626` / `#ffffff`, `#e11d48` / `#ffffff` on `aurora`) — never the normal accent focus color.
 - **Semantic status:** `{colors.ok}` for active/connected states, `{colors.warn}` for insecure `http://` relays or expired codes, `{colors.danger}` for errors and destructive confirmation, `{colors.live}` for live stream dots.
 
 ## Typography
@@ -463,7 +479,7 @@ All cards across **Home** (`Continue watching`, `Favorites`, empty Favorites CTA
 - Active (unfocused) state: `border-accent/55`.
 - Focused state: `--t-modal-bg`, `border-color: --t-accent`, `--t-shadow-card-focus` (single seamless `2px` border via `inset 0 0 0 1px var(--t-accent)` — no outer ring).
 - Inner badges/icons on focused cards (e.g., `ContinueWatchingCard` Play badge) use a plain depth shadow (`shadow-[0_6px_16px_rgba(0,0,0,0.5)]`), not `--t-shadow-focus`, to avoid a double halo.
-- **Full `source-card` (`SourcesScreen`):** `p-8 gap-6`, header row (`h-7`) with protocol kicker (`text-accent`) + status chips, truncated title (`28px`) + endpoint (`16px` `text-text-2`), status slot (`h-[58px]`), action bar (`h-[48px]`).
+- **Full `source-card` (`SourcesScreen`):** tight 2-band layout (`px-6 py-5 gap-4`) on `.tv-card` — row 1 (`h-7`) pairs protocol kicker (`15px` `text-accent`) + `· endpoint` on the left with status chips (`13px` `px-3 py-1`) on the right; row 2 (`h-[48px]`) pairs truncated title (`30px`/`32px`) left with metric/status (`30px`/`32px` count + `15px` label, or compact loading/error/idle state) right; action bar (`border-t pt-4 h-[44px]`, `h-11` `16px` pills with red `variant="danger"` `Remove`).
 - **Compact Home cards (`Favorites` & `Your sources`):** identical sleek horizontal proportion (`h-[78px] w-[304px] xl:w-[328px] px-4 py-3`), single two-line stack (`16px` title + `13px` metadata with inline `text-accent` kicker — no duplicated protocol/active text, no redundant star icon inside Favorites cards), with optional EPG progress pinned flush to the bottom edge (`h-[3px]`, clipped by `overflow-hidden`) so height never shifts. Home `Your sources` cards pair the inline protocol kicker with the `Active` gradient chip on the right.
 
 ### Status Chips (Subtle Gradient)
@@ -478,6 +494,7 @@ All status chips on cards and hero share the exact same compact geometry (`gap-1
 - Modal footer CTAs: `h-13 rounded-full px-7/px-8 text-[17px]`.
 - Card actions: `h-11 rounded-full px-5/px-6 text-[16px]`.
 - Resting primary / preselected action applies `.tv-pill-primary` (`@layer components` — `--t-primary-bg`, `--t-primary-text`, `--t-primary-border`).
+- Destructive actions (`Remove`, `Confirm Remove`) apply `variant="danger"` (`.tv-pill-danger` at rest, unlayered `.tv-pill-danger-focused` on D-pad focus).
 - Remote D-pad focus applies `.tv-pill-focused` (unlayered — bold accent-family `--t-focus-bg`, `--t-focus-text`, `--t-shadow-focus`, `scale(1.02)`). No CSS `:hover` styles on TV controls.
 
 ### Inputs
