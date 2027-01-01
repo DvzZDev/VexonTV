@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render } from "@testing-library/preact"
+import { act, cleanup, fireEvent, render } from "@testing-library/preact"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { focusZone } from "../core/focus"
+import { focusZone, handleRemoteKey, modalOpen } from "../core/focus"
 import { recordRecent, resetLibraryState, toggleFavorite } from "../core/library"
 import {
     playingItem,
@@ -43,6 +43,7 @@ describe("HomeScreen", () => {
         resetLibraryState()
         resetSourcesState()
         resetPlaybackState()
+        modalOpen.value = false
         focusZone.value = "content"
         activeRoute.value = "home"
     })
@@ -78,13 +79,12 @@ describe("HomeScreen", () => {
 
         const { getByText, getAllByText } = render(<HomeScreen />)
 
-        expect(getByText("Home")).not.toBeNull()
         expect(getByText("Favorites · Live now")).not.toBeNull()
         expect(getAllByText("La 1 HD").length).toBeGreaterThanOrEqual(1)
         expect(getAllByText("DAZN 1").length).toBeGreaterThanOrEqual(1)
         expect(getByText("BBC News")).not.toBeNull()
         expect(getAllByText("Backup Portal").length).toBeGreaterThanOrEqual(1)
-        expect(getByText("· 120 ch")).not.toBeNull()
+        expect(getAllByText("· 120 ch").length).toBeGreaterThanOrEqual(1)
 
         fireEvent.click(getAllByText("DAZN 1")[0])
         expect(playingItem.value?.sourceId).toBe("s2")
@@ -137,5 +137,64 @@ describe("HomeScreen", () => {
 
         expect(activeSourceId.value).toBe("s2")
         expect(activeRoute.value).toBe("tv")
+    })
+
+    it("reserves fixed-height hero title and progress slots to avoid layout shift on long titles", () => {
+        sources.value = [{ id: "s1", name: "Main IPTV", kind: "m3u", source: "url" }]
+        activeSourceId.value = "s1"
+        recordRecent("s1", {
+            name: "Canal Internacional de Documentales e Historia Natural en Directo Ultra HD 1080p",
+            group: "Documentaries",
+            logo: "",
+            url: "http://a/long.ts",
+        })
+
+        const { getByTestId } = render(<HomeScreen />)
+        const headerSlot = getByTestId("home-hero-header-slot")
+        const titleSlot = getByTestId("home-hero-title-slot")
+        const progressSlot = getByTestId("home-hero-progress-slot")
+
+        expect(headerSlot.className).toContain("h-[136px]")
+        expect(headerSlot.className).toContain("justify-end")
+        expect(titleSlot.className).toContain("max-h-[96px]")
+        expect(titleSlot.querySelector("h1")?.className).toContain("line-clamp-2")
+        expect(progressSlot.className).toContain("h-[44px]")
+    })
+
+    it("separates resting primary CTA styling from D-pad focused button styling", async () => {
+        sources.value = [{ id: "s1", name: "Main IPTV", kind: "m3u", source: "url" }]
+        activeSourceId.value = "s1"
+        recordRecent("s1", {
+            name: "La 1 (1080p)",
+            group: "TDT",
+            logo: "",
+            url: "http://a/la1.ts",
+        })
+
+        const { getByRole } = render(<HomeScreen />)
+        const resumeBtn = getByRole("button", { name: "Resume" })
+        const liveTvBtn = getByRole("button", { name: "Live TV" })
+
+        expect(resumeBtn.className).toContain("tv-pill-primary")
+        expect(resumeBtn.className).toContain("tv-pill-focused")
+        expect(liveTvBtn.className).not.toContain("tv-pill-focused")
+
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            handleRemoteKey(
+                new KeyboardEvent("keydown", {
+                    key: "ArrowRight",
+                    keyCode: 39,
+                    bubbles: true,
+                    cancelable: true,
+                }),
+            )
+            await new Promise((resolve) => setTimeout(resolve, 0))
+        })
+
+        expect(getByRole("button", { name: "Resume" }).className).toContain("tv-pill-primary")
+        expect(getByRole("button", { name: "Resume" }).className).not.toContain("tv-pill-focused")
+        expect(getByRole("button", { name: "Live TV" }).className).toContain("tv-pill-focused")
+        expect(getByRole("button", { name: "Live TV" }).className).not.toContain("tv-pill-primary")
     })
 })

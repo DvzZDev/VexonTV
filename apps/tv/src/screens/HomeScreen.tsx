@@ -1,18 +1,10 @@
-import {
-    AlertCircle,
-    Clock,
-    Heart,
-    Layers,
-    ListVideo,
-    Play,
-    Radio,
-    Star,
-    Tv,
-    Volume2,
-    VolumeX,
-} from "lucide-preact"
+import { AlertCircle, Clock, Heart, Layers, Play, Star, Tv, Volume2, VolumeX } from "lucide-preact"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks"
 import { ChannelLogo } from "../components/ChannelLogo"
+import { MotionReplace } from "../components/MotionReplace"
+import { OverflowMarquee } from "../components/OverflowMarquee"
+import { ShelfCarousel } from "../components/ShelfCarousel"
+import { SplitTextReveal } from "../components/SplitTextReveal"
 import { ensureEpgLoaded, epgVersion, getNowAndNext } from "../core/epg"
 import {
     focusContent,
@@ -60,6 +52,7 @@ import {
     sources,
     sourceStatus,
 } from "../core/sources"
+import { TV_EASE, isReducedMotion, motionAnimate, supportsWebAnimations } from "../lib/motion"
 import { cn } from "../lib/cn"
 import type { PlayerRect, Program, SourceKind } from "../types/domain"
 
@@ -120,23 +113,17 @@ function TileArt({ src, name, large = false }: { src?: string; name: string; lar
     ) : large ? (
         <div
             aria-hidden="true"
-            class="flex h-28 w-28 items-center justify-center rounded-[28px] bg-white/[0.06] ring-1 ring-white/[0.1] shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
+            class="flex h-28 w-28 items-center justify-center rounded-[24px] border border-line-2 bg-panel shadow-[0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur-md"
         >
-            <span class="font-display text-[38px] font-semibold tracking-[-0.03em] text-white/75">
+            <span class="font-display text-[38px] font-semibold tracking-[-0.03em] text-text/80">
                 {initials || "TV"}
             </span>
         </div>
     ) : (
-        <span class="font-display text-[30px] font-semibold tracking-[-0.04em] text-white/70">
+        <span class="font-display text-[30px] font-semibold tracking-[-0.04em] text-text/75">
             {initials || "TV"}
         </span>
     )
-}
-
-function SourceKindIcon({ kind }: { kind: SourceKind }) {
-    if (kind === "xtream") return <ListVideo size={20} />
-    if (kind === "stalker") return <Layers size={20} />
-    return <Radio size={20} />
 }
 
 function ContinueWatchingCard({
@@ -166,16 +153,17 @@ function ContinueWatchingCard({
             ref={buttonRef}
             type="button"
             onClick={onSelect}
-            class="group flex w-[258px] xl:w-[272px] shrink-0 flex-col gap-2.5 text-left outline-none"
+            data-focused={focused ? "true" : undefined}
+            class="group flex w-[264px] xl:w-[280px] shrink-0 flex-col gap-3 text-left outline-none cursor-pointer"
         >
             <div
                 class={cn(
-                    "relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-[18px] bg-gradient-to-br from-[#172030]/92 via-[#0e1522]/94 to-[#080c14]/96 transition-[transform,box-shadow,filter] duration-[220ms] ease-[var(--ease-tv)]",
+                    "tv-card relative flex aspect-video w-full items-center justify-center overflow-hidden shadow-[0_10px_28px_rgba(0,0,0,0.34)]",
                     focused
-                        ? "scale-[1.04] brightness-110 shadow-[inset_0_0_0_2.5px_rgba(244,247,251,0.95),0_20px_44px_rgba(0,0,0,0.62)]"
+                        ? "tv-card-focused"
                         : isPlayingNow
-                          ? "shadow-[inset_0_0_0_1.5px_rgba(255,255,255,0.28),0_12px_30px_rgba(0,0,0,0.42)] group-hover:scale-[1.02]"
-                          : "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.07),0_10px_28px_rgba(0,0,0,0.34)] group-hover:scale-[1.02]",
+                          ? "border-accent/55 shadow-[0_12px_30px_rgba(0,0,0,0.42)]"
+                          : "",
                 )}
             >
                 <div
@@ -183,18 +171,25 @@ function ContinueWatchingCard({
                     class="pointer-events-none absolute inset-0"
                     style={{
                         backgroundImage:
-                            "radial-gradient(72% 72% at 50% 46%, rgba(255,255,255,0.11) 0%, transparent 74%)",
+                            "radial-gradient(72% 72% at 50% 46%, rgba(255,255,255,0.09) 0%, transparent 74%)",
                     }}
                 />
                 <TileArt src={entry.channel.logo} name={entry.channel.name} />
                 <span
                     aria-hidden="true"
                     class={cn(
-                        "absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-[0.06em] uppercase text-white",
-                        isPlayingNow ? "bg-live" : "bg-live/85",
+                        "absolute top-3 left-3 inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-tight tracking-[0.04em] uppercase",
+                        isPlayingNow
+                            ? "border-live/60 bg-live text-white"
+                            : "border-live/35 bg-gradient-to-r from-live/25 via-live/12 to-transparent text-text",
                     )}
                 >
-                    <span class="h-1.5 w-1.5 rounded-full bg-white" />
+                    <span
+                        class={cn(
+                            "h-1.5 w-1.5 rounded-full",
+                            isPlayingNow ? "bg-white" : "bg-live",
+                        )}
+                    />
                     Live
                 </span>
                 {isFav && (
@@ -207,10 +202,8 @@ function ContinueWatchingCard({
                 <span
                     aria-hidden="true"
                     class={cn(
-                        "absolute right-3 bottom-4 flex h-8 w-8 items-center justify-center rounded-full bg-focus-bg text-focus-text transition-[opacity,transform] duration-[200ms] ease-[var(--ease-tv)]",
-                        focused
-                            ? "opacity-100 scale-100"
-                            : "opacity-0 scale-90 group-hover:opacity-90 group-hover:scale-100",
+                        "absolute right-3 bottom-4 flex h-8 w-8 items-center justify-center rounded-full bg-focus-bg text-focus-text shadow-[0_6px_16px_rgba(0,0,0,0.5)] transition-[opacity,transform] duration-[200ms] ease-[var(--ease-tv)]",
+                        focused ? "opacity-100 scale-100" : "opacity-0 scale-90",
                     )}
                 >
                     <Play size={13} class="fill-current translate-x-[0.5px]" />
@@ -218,25 +211,25 @@ function ContinueWatchingCard({
                 {progress !== null && (
                     <div
                         aria-hidden="true"
-                        class="absolute right-3 bottom-2.5 left-3 h-[3px] overflow-hidden rounded-full bg-white/22"
+                        class="absolute right-3 bottom-2.5 left-3 h-[3px] overflow-hidden rounded-full bg-surface-3"
                     >
                         <div
-                            class="h-full rounded-full bg-white"
+                            class="h-full rounded-full bg-accent"
                             style={{ width: `${progress}%` }}
                         />
                     </div>
                 )}
             </div>
-            <div class="px-1">
-                <div
+            <div class="h-[44px] w-full min-w-0 px-1">
+                <OverflowMarquee
+                    text={entry.channel.name}
+                    active={focused}
                     class={cn(
-                        "truncate text-[15px] font-semibold transition-colors duration-[160ms]",
-                        focused ? "text-white" : "text-white/88",
+                        "text-[16px] font-semibold tracking-[-0.015em] transition-colors duration-[160ms]",
+                        focused ? "text-text" : "text-text/90",
                     )}
-                >
-                    {entry.channel.name}
-                </div>
-                <div class="mt-0.5 truncate text-[12px] text-white/48">{subtitle}</div>
+                />
+                <div class="mt-0.5 truncate text-[13px] text-text-2">{subtitle}</div>
             </div>
         </button>
     )
@@ -258,48 +251,53 @@ function FavoriteCompactCard({
     onSelect: () => void
 }) {
     const progress = programProgress(program)
-    const timeRange = program?.start
-        ? `${formatProgramClock(program.start)} – ${formatProgramClock(program.end)}`
-        : entry.channel.group || sourceName || "Live now"
     const primaryLine = program?.title || entry.channel.name
-    const topLabel = program?.title ? entry.channel.name : sourceName || "Favorite"
+    const kicker = program?.title ? entry.channel.name : sourceName || "Favorite"
+    const detail = program?.start
+        ? `${formatProgramClock(program.start)} – ${formatProgramClock(program.end)}`
+        : entry.channel.group && entry.channel.group !== kicker
+          ? entry.channel.group
+          : null
 
     return (
         <button
             ref={buttonRef}
             type="button"
             onClick={onSelect}
+            data-focused={focused ? "true" : undefined}
             class={cn(
-                "flex w-[272px] xl:w-[292px] shrink-0 flex-col gap-3 rounded-[16px] px-4 py-3.5 text-left outline-none transition-[transform,background-color,box-shadow] duration-[200ms] ease-[var(--ease-tv)]",
-                focused
-                    ? "scale-[1.035] bg-[#161e2c]/95 shadow-[inset_0_0_0_2px_rgba(244,247,251,0.92),0_18px_40px_rgba(0,0,0,0.58)]"
-                    : "bg-[#0c111a]/82 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08),0_10px_26px_rgba(0,0,0,0.34)] hover:bg-[#121926]/88",
+                "tv-card relative flex h-[78px] w-[304px] xl:w-[328px] shrink-0 items-center gap-3.5 overflow-hidden px-4 py-3 text-left outline-none cursor-pointer shadow-[0_10px_26px_rgba(0,0,0,0.34)]",
+                focused && "tv-card-focused",
             )}
         >
-            <div class="flex items-center gap-3.5">
-                <ChannelLogo src={entry.channel.logo} name={entry.channel.name} size="md" plain />
-                <div class="min-w-0 flex-1">
-                    <div class="truncate text-[11px] font-medium text-white/48">{topLabel}</div>
-                    <div
-                        class={cn(
-                            "mt-0.5 truncate text-[15px] font-semibold transition-colors",
-                            focused ? "text-white" : "text-white/92",
-                        )}
-                    >
-                        {primaryLine}
-                    </div>
-                    <div class="mt-0.5 truncate text-[11px] tabular-nums text-white/48">
-                        {timeRange}
-                    </div>
+            <ChannelLogo
+                src={entry.channel.logo}
+                name={entry.channel.name}
+                size="md"
+                plain
+                class="h-10 w-10"
+            />
+            <div class="min-w-0 flex-1">
+                <OverflowMarquee
+                    text={primaryLine}
+                    active={focused}
+                    class={cn(
+                        "text-[16px] leading-[22px] font-semibold tracking-[-0.015em] transition-colors",
+                        focused ? "text-text" : "text-text/92",
+                    )}
+                />
+                <div class="mt-0.5 truncate text-[13px] leading-[18px] tabular-nums text-text-2">
+                    <span class="font-medium text-accent">{kicker}</span>
+                    {detail ? ` · ${detail}` : ""}
                 </div>
             </div>
             {progress !== null && (
                 <div
                     aria-hidden="true"
-                    class="h-[3.5px] w-full overflow-hidden rounded-full bg-white/18"
+                    class="absolute inset-x-0 bottom-0 h-[3px] overflow-hidden bg-surface-3"
                 >
                     <div
-                        class="h-full rounded-full bg-white/90"
+                        class="h-full bg-accent transition-[width] duration-300"
                         style={{ width: `${progress}%` }}
                     />
                 </div>
@@ -361,7 +359,12 @@ export function HomeScreen() {
     } | null>(null)
 
     const heroStageRef = useRef<HTMLDivElement>(null)
+    const sectionRefs = useRef<Partial<Record<HomeSection, HTMLElement | null>>>({})
     const itemRefs = useRef<Record<string, HTMLElement | null>>({})
+    const chipRefs = useRef<Partial<Record<"live" | "source" | "status", HTMLSpanElement | null>>>(
+        {},
+    )
+    const prevChipLeftRef = useRef<Partial<Record<"live" | "source" | "status", number>>>({})
     const handlerRef = useRef<(dir: Direction) => boolean>(() => false)
     const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const hasStartedPreviewRef = useRef(false)
@@ -681,8 +684,16 @@ export function HomeScreen() {
     ])
 
     useEffect(() => {
+        const isCarouselSection =
+            section === "recents" ||
+            section === "sources" ||
+            (section === "favs" && visibleFavs.length > 0)
+        if (isCarouselSection) {
+            sectionRefs.current[section]?.scrollIntoView?.({ block: "nearest" })
+            return
+        }
         scrollFocusedIntoView(itemRefs.current[`${section}:${index}`] ?? null)
-    }, [section, index])
+    }, [section, index, visibleFavs.length])
 
     useEffect(() => {
         if (isModalOpen) return
@@ -787,17 +798,17 @@ export function HomeScreen() {
     if (sourceList.length === 0) {
         return (
             <div class="relative flex h-full w-full flex-col justify-end px-14 pb-20">
-                <div class="absolute top-10 right-14 text-right select-none">
-                    <div class="font-display text-[28px] font-medium tracking-[-0.02em] tabular-nums text-white/90">
+                <div class="absolute top-12 right-14 text-right select-none">
+                    <div class="font-display text-[28px] font-medium tracking-[-0.02em] tabular-nums text-text/92">
                         {clockTime}
                     </div>
-                    <div class="text-[13px] text-white/48">{clockDate}</div>
+                    <div class="text-[13px] text-text-2">{clockDate}</div>
                 </div>
                 <div class="max-w-[680px]">
-                    <h1 class="font-display text-[64px] font-semibold tracking-[-0.035em] leading-[1.02] text-white drop-shadow-[0_12px_36px_rgba(0,0,0,0.55)]">
+                    <h1 class="font-display text-[56px] font-semibold tracking-[-0.03em] leading-[1.06] text-text drop-shadow-[0_12px_36px_rgba(0,0,0,0.55)]">
                         Welcome to VexonTV
                     </h1>
-                    <p class="mt-4 max-w-[520px] text-[19px] leading-relaxed text-white/70">
+                    <p class="mt-4 max-w-[540px] text-[21px] leading-[1.5] tracking-[-0.02em] text-text-2">
                         Connect your first M3U playlist, Xtream account or Stalker portal to start
                         watching.
                     </p>
@@ -807,17 +818,17 @@ export function HomeScreen() {
                                 itemRefs.current["hero:0"] = el
                             }}
                             type="button"
+                            data-focused={
+                                inContent && section === "hero" && index === 0 ? "true" : undefined
+                            }
                             onClick={() => focusContent("sources")}
                             class={cn(
-                                "inline-flex h-14 items-center gap-3 rounded-full pl-7 pr-3 text-[17px] font-semibold transition-[transform,background-color,box-shadow] duration-[180ms] ease-[var(--ease-tv)]",
-                                "bg-focus-bg text-focus-text",
-                                inContent && section === "hero" && index === 0
-                                    ? "scale-[1.04] shadow-[0_14px_40px_rgba(0,0,0,0.58),0_0_0_2px_rgba(255,255,255,0.4)]"
-                                    : "opacity-92 hover:scale-[1.02]",
+                                "tv-pill-primary inline-flex h-14 items-center gap-3 rounded-full border pl-8 pr-3.5 text-[18px] font-medium tracking-[-0.02em] cursor-pointer transition-[transform,background-color,color,border-color,box-shadow] duration-[180ms] ease-[var(--ease-tv)]",
+                                inContent && section === "hero" && index === 0 && "tv-pill-focused",
                             )}
                         >
                             <span>Go to Sources</span>
-                            <span class="flex h-9 w-9 items-center justify-center rounded-full bg-black/10">
+                            <span class="flex h-9 w-9 items-center justify-center rounded-full bg-current/12">
                                 <Layers size={17} />
                             </span>
                         </button>
@@ -867,6 +878,54 @@ export function HomeScreen() {
             ? `${formatProgramClock(epgNow.start)} – ${formatProgramClock(epgNow.end)}`
             : null,
     ].filter((part): part is string => Boolean(part))
+    const heroChannelKey = `${spotlightSourceId}:${spotlightKey}`
+    const heroSubtitleText = `${epgNow?.title ? `${epgNow.title} · ` : ""}${heroMetaParts.join(" · ")}`
+    const liveChipState =
+        spotlightIsCurrentPreview && currentPreviewStatus === "error"
+            ? "error"
+            : isLiveVideoVisible
+              ? "playing"
+              : "idle"
+    const statusChipKey =
+        spotlightIsCurrentPreview && currentPreviewStatus === "opening"
+            ? "opening"
+            : isLiveVideoVisible
+              ? `engine:${engineLabel}`
+              : spotlightIsCurrentPreview && currentPreviewStatus === "error"
+                ? `error:${currentPreviewError || "Preview failed"}`
+                : "none"
+
+    // Persistent chip layout FLIP: when source/live/status chip widths change, glide siblings smoothly.
+    useLayoutEffect(() => {
+        const ids: Array<"live" | "source" | "status"> = ["live", "source", "status"]
+        const canFlip = supportsWebAnimations() && !isReducedMotion()
+        const handles: Array<{ stop: () => void }> = []
+
+        for (const id of ids) {
+            const el = chipRefs.current[id]
+            if (!el) {
+                delete prevChipLeftRef.current[id]
+                continue
+            }
+            const rect = el.getBoundingClientRect()
+            const prevLeft = prevChipLeftRef.current[id]
+            prevChipLeftRef.current[id] = rect.left
+            if (!canFlip || prevLeft === undefined) continue
+            const dx = prevLeft - rect.left
+            if (Math.abs(dx) < 1) continue
+            handles.push(
+                motionAnimate(
+                    el,
+                    { transform: [`translate3d(${dx}px, 0, 0)`, "translate3d(0, 0, 0)"] },
+                    { duration: 0.44, ease: TV_EASE },
+                ),
+            )
+        }
+
+        return () => {
+            for (const handle of handles) handle.stop()
+        }
+    }, [liveChipState, spotlightSourceName, statusChipKey])
 
     return (
         <div class="relative h-full w-full overflow-hidden">
@@ -928,17 +987,13 @@ export function HomeScreen() {
                     {/* Hero Stage */}
                     <section
                         aria-label={spotlightEntry ? "Continue watching" : "Quick start"}
-                        class="relative flex min-h-[360px] lg:min-h-[400px] flex-col justify-between px-12 pt-7 pb-10"
+                        class="relative flex min-h-[420px] lg:min-h-[456px] flex-col justify-between px-14 pt-8 pb-10"
                     >
-                        {/* Top Header Bar: HOME + active source pill + clock */}
-                        <header class="flex items-start justify-between gap-6 select-none">
-                            <span class="font-display pt-1 text-[17px] font-bold tracking-[0.08em] uppercase text-white/92 drop-shadow-[0_2px_10px_rgba(0,0,0,0.5)]">
-                                Home
-                            </span>
-
+                        {/* Top Status Bar: active source pill + clock */}
+                        <header class="flex items-start justify-end gap-6 select-none">
                             <div class="flex items-center gap-4">
                                 {activeSourceName && (
-                                    <div class="inline-flex h-10 items-center gap-2 rounded-full bg-[#0a0f18]/72 px-4 text-[13px] font-medium text-white/90 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]">
+                                    <div class="inline-flex h-10 items-center gap-2 rounded-full border border-line-2 bg-panel px-4 text-[13px] font-medium text-text backdrop-blur-md">
                                         <span
                                             aria-hidden="true"
                                             class={cn(
@@ -948,134 +1003,232 @@ export function HomeScreen() {
                                                     : "bg-ok",
                                             )}
                                         />
-                                        <span class="max-w-[160px] truncate">
+                                        <span class="max-w-[180px] truncate">
                                             {activeSourceName}
                                         </span>
                                         {activeSourceCount > 0 && (
-                                            <span class="tabular-nums text-white/55">
+                                            <span class="tabular-nums text-text-2">
                                                 · {activeSourceCount.toLocaleString()} ch
                                             </span>
                                         )}
                                     </div>
                                 )}
                                 <div class="text-right drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
-                                    <div class="font-display text-[26px] font-semibold tracking-[-0.02em] tabular-nums leading-none text-white/94">
+                                    <div class="font-display text-[26px] font-semibold tracking-[-0.02em] tabular-nums leading-none text-text">
                                         {clockTime}
                                     </div>
-                                    <div class="mt-1 text-[12px] text-white/58">{clockDate}</div>
+                                    <div class="mt-1 text-[12px] text-text-2">{clockDate}</div>
                                 </div>
                             </div>
                         </header>
 
                         {spotlightEntry ? (
-                            <div class="mt-8 max-w-[660px]">
-                                {/* Pill badge row */}
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <span
-                                        class={cn(
-                                            "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-white",
-                                            isLiveVideoVisible
-                                                ? "bg-live"
-                                                : spotlightIsCurrentPreview &&
-                                                    currentPreviewStatus === "error"
-                                                  ? "bg-danger/25 text-danger"
-                                                  : "bg-live/85",
-                                        )}
-                                    >
+                            <div class="mt-8 w-full max-w-[680px]">
+                                {/* Fixed-height [chips + title] group: slack stays above the chips so 1-line titles never leave a gap below the chips */}
+                                <div
+                                    data-testid="home-hero-header-slot"
+                                    class="flex h-[136px] lg:h-[152px] w-full flex-col justify-end"
+                                >
+                                    {/* Fixed-height persistent status chips (FLIP position + clipped text replace) */}
+                                    <div class="flex h-7 shrink-0 flex-nowrap items-center gap-2 overflow-hidden">
                                         <span
+                                            ref={(el) => {
+                                                chipRefs.current.live = el
+                                            }}
+                                            data-testid="home-hero-live-chip"
                                             class={cn(
-                                                "h-1.5 w-1.5 rounded-full",
-                                                spotlightIsCurrentPreview &&
-                                                    currentPreviewStatus === "error"
-                                                    ? "bg-danger"
-                                                    : "bg-white",
+                                                "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px] font-semibold leading-tight tracking-[-0.01em] whitespace-nowrap will-change-transform transition-[background-color,border-color,color] duration-[420ms] ease-[var(--ease-tv)]",
+                                                liveChipState === "error"
+                                                    ? "border-danger/35 bg-gradient-to-r from-danger/20 via-danger/10 to-transparent text-danger"
+                                                    : liveChipState === "playing"
+                                                      ? "border-live/60 bg-live text-white"
+                                                      : "border-live/35 bg-gradient-to-r from-live/25 via-live/12 to-transparent text-text",
                                             )}
-                                        />
-                                        {spotlightIsCurrentPreview &&
-                                        currentPreviewStatus === "error"
-                                            ? "Unavailable"
-                                            : "Live"}
-                                    </span>
+                                        >
+                                            <span
+                                                class={cn(
+                                                    "h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-[420ms] ease-[var(--ease-tv)]",
+                                                    liveChipState === "error"
+                                                        ? "bg-danger"
+                                                        : liveChipState === "playing"
+                                                          ? "bg-white"
+                                                          : "bg-live",
+                                                )}
+                                            />
+                                            <MotionReplace
+                                                replaceKey={
+                                                    liveChipState === "error" ? "error" : "live"
+                                                }
+                                                inline
+                                                clip
+                                                yOffset={8}
+                                                exitDuration={0.3}
+                                                enterDuration={0.42}
+                                                enterDelay={0.04}
+                                                slotClass="items-center"
+                                            >
+                                                <span>
+                                                    {liveChipState === "error"
+                                                        ? "Unavailable"
+                                                        : "Live"}
+                                                </span>
+                                            </MotionReplace>
+                                        </span>
 
-                                    {spotlightSourceName && (
-                                        <span class="rounded-full bg-[#0a0f18]/68 px-2.5 py-0.5 text-[11px] font-semibold text-white/88 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.14)]">
-                                            {spotlightSourceName}
-                                        </span>
-                                    )}
+                                        {spotlightSourceName && (
+                                            <span
+                                                ref={(el) => {
+                                                    chipRefs.current.source = el
+                                                }}
+                                                data-testid="home-hero-source-chip"
+                                                class="inline-flex max-w-[200px] shrink-0 items-center rounded-full border border-accent/30 bg-gradient-to-r from-accent/18 via-accent/8 to-transparent px-2.5 py-0.5 text-[12px] font-semibold leading-tight tracking-[-0.01em] text-text whitespace-nowrap will-change-transform"
+                                            >
+                                                <MotionReplace
+                                                    replaceKey={spotlightSourceName}
+                                                    inline
+                                                    clip
+                                                    yOffset={8}
+                                                    exitDuration={0.3}
+                                                    enterDuration={0.44}
+                                                    enterDelay={0.05}
+                                                    class="min-w-0 max-w-full"
+                                                    slotClass="min-w-0 max-w-full items-center"
+                                                >
+                                                    <span class="truncate">
+                                                        {spotlightSourceName}
+                                                    </span>
+                                                </MotionReplace>
+                                            </span>
+                                        )}
 
-                                    {spotlightIsCurrentPreview &&
-                                    currentPreviewStatus === "opening" ? (
-                                        <span class="inline-flex items-center gap-1.5 rounded-full bg-[#0a0f18]/68 px-2.5 py-0.5 text-[11px] font-medium text-white/80 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]">
-                                            <span class="h-2.5 w-2.5 animate-spin rounded-full border-[1.5px] border-white/25 border-t-white" />
-                                            Buffering…
+                                        <span
+                                            ref={(el) => {
+                                                chipRefs.current.status = el
+                                            }}
+                                            class={cn(
+                                                "inline-flex min-w-0 shrink-0 items-center will-change-transform transition-opacity duration-[380ms] ease-[var(--ease-tv)]",
+                                                statusChipKey === "none"
+                                                    ? "pointer-events-none opacity-0"
+                                                    : "opacity-100",
+                                            )}
+                                        >
+                                            <MotionReplace
+                                                replaceKey={statusChipKey}
+                                                inline
+                                                clip
+                                                yOffset={8}
+                                                exitDuration={0.3}
+                                                enterDuration={0.44}
+                                                enterDelay={0.06}
+                                                slotClass="items-center"
+                                            >
+                                                {spotlightIsCurrentPreview &&
+                                                currentPreviewStatus === "opening" ? (
+                                                    <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line-2 bg-panel/80 px-2.5 py-0.5 text-[12px] font-medium leading-tight text-text-2 backdrop-blur-md whitespace-nowrap">
+                                                        <span class="h-2.5 w-2.5 animate-spin rounded-full border-[1.5px] border-text-3 border-t-accent" />
+                                                        Buffering…
+                                                    </span>
+                                                ) : isLiveVideoVisible ? (
+                                                    <span class="inline-flex shrink-0 items-center rounded-full border border-line-2 bg-panel/80 px-2.5 py-0.5 text-[12px] font-medium leading-tight text-text-2 backdrop-blur-md whitespace-nowrap">
+                                                        {engineLabel}
+                                                    </span>
+                                                ) : spotlightIsCurrentPreview &&
+                                                  currentPreviewStatus === "error" ? (
+                                                    <span class="inline-flex max-w-[260px] shrink-0 items-center gap-1 rounded-full border border-danger/35 bg-gradient-to-r from-danger/18 via-danger/8 to-transparent px-2.5 py-0.5 text-[12px] font-medium leading-tight text-danger">
+                                                        <AlertCircle size={12} class="shrink-0" />
+                                                        <span class="truncate">
+                                                            {currentPreviewError ||
+                                                                "Preview failed"}
+                                                        </span>
+                                                    </span>
+                                                ) : (
+                                                    <span class="sr-only" />
+                                                )}
+                                            </MotionReplace>
                                         </span>
-                                    ) : isLiveVideoVisible ? (
-                                        <span class="rounded-full bg-[#0a0f18]/68 px-2.5 py-0.5 text-[11px] font-medium text-white/80 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]">
-                                            {engineLabel}
-                                        </span>
-                                    ) : spotlightIsCurrentPreview &&
-                                      currentPreviewStatus === "error" ? (
-                                        <span class="inline-flex items-center gap-1 rounded-full bg-danger/15 px-2.5 py-0.5 text-[11px] font-medium text-danger">
-                                            <AlertCircle size={11} />
-                                            {currentPreviewError || "Preview failed"}
-                                        </span>
-                                    ) : null}
+                                    </div>
+
+                                    {/* Natural 1–2 line title anchored at bottom of the fixed header slot */}
+                                    <SplitTextReveal
+                                        textKey={heroChannelKey}
+                                        text={spotlightEntry.channel.name}
+                                        testId="home-hero-title-slot"
+                                        class="mt-3 max-h-[96px] lg:max-h-[112px] shrink-0"
+                                        slotClass="flex h-full items-end"
+                                        textClass="font-display line-clamp-2 w-full text-[42px] lg:text-[52px] font-semibold tracking-[-0.03em] leading-[1.06] text-text drop-shadow-[0_12px_36px_rgba(0,0,0,0.65)]"
+                                        staggerStep={0.048}
+                                        startDelay={0.08}
+                                        enterDuration={0.56}
+                                        exitDuration={0.36}
+                                    />
                                 </div>
 
-                                <h1 class="font-display mt-3 line-clamp-2 text-[42px] lg:text-[52px] font-semibold tracking-[-0.03em] leading-[1.05] text-white drop-shadow-[0_12px_36px_rgba(0,0,0,0.65)]">
-                                    {spotlightEntry.channel.name}
-                                </h1>
+                                <MotionReplace
+                                    replaceKey={`${heroChannelKey}:${epgNow?.title ?? ""}`}
+                                    clip
+                                    yOffset={14}
+                                    exitDuration={0.32}
+                                    enterDuration={0.5}
+                                    enterDelay={0.12}
+                                    class="mt-2 h-6"
+                                    slotClass="flex h-full items-center"
+                                >
+                                    <p class="truncate text-[16px] text-text-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.5)]">
+                                        {heroSubtitleText}
+                                    </p>
+                                </MotionReplace>
 
-                                <p class="mt-2 truncate text-[15px] text-white/74 drop-shadow-[0_2px_10px_rgba(0,0,0,0.5)]">
-                                    {epgNow?.title ? `${epgNow.title} · ` : ""}
-                                    {heroMetaParts.join(" · ")}
-                                </p>
-
-                                {(epgProgress !== null || mediaProgress !== null || epgNext) && (
-                                    <div class="mt-3 max-w-[440px]">
-                                        {(epgProgress !== null || mediaProgress !== null) && (
-                                            <div class="flex items-center gap-3">
-                                                <div class="h-[4px] flex-1 overflow-hidden rounded-full bg-white/24">
-                                                    <div
-                                                        class="h-full rounded-full bg-white transition-[width] duration-300"
-                                                        style={{
-                                                            width: `${epgProgress ?? mediaProgress?.pct ?? 0}%`,
-                                                        }}
-                                                    />
-                                                </div>
-                                                {epgProgress === null && mediaProgress && (
-                                                    <span class="shrink-0 text-[11px] font-medium tabular-nums text-white/65">
-                                                        {mediaProgress.current} /{" "}
-                                                        {mediaProgress.total}
-                                                    </span>
-                                                )}
+                                {/* Reserved progress / up-next slot so EPG updates never shift hero CTAs or shelves */}
+                                <div
+                                    data-testid="home-hero-progress-slot"
+                                    class="mt-3 flex h-[44px] max-w-[440px] flex-col justify-center"
+                                >
+                                    {(epgProgress !== null || mediaProgress !== null) && (
+                                        <div class="flex items-center gap-3">
+                                            <div class="h-[4px] flex-1 overflow-hidden rounded-full bg-surface-3">
+                                                <div
+                                                    class="h-full rounded-full bg-accent transition-[width] duration-300"
+                                                    style={{
+                                                        width: `${epgProgress ?? mediaProgress?.pct ?? 0}%`,
+                                                    }}
+                                                />
                                             </div>
-                                        )}
-                                        {epgNext && (
-                                            <p class="mt-1.5 truncate text-[12px] text-white/55">
-                                                Up next: {epgNext.title}
-                                            </p>
-                                        )}
-                                    </div>
-                                )}
+                                            {epgProgress === null && mediaProgress && (
+                                                <span class="shrink-0 text-[12px] font-medium tabular-nums text-text-2">
+                                                    {mediaProgress.current} / {mediaProgress.total}
+                                                </span>
+                                            )}
+                                        </div>
+                                    )}
+                                    {epgNext && (
+                                        <p class="mt-1.5 truncate text-[13px] text-text-2">
+                                            Up next: {epgNext.title}
+                                        </p>
+                                    )}
+                                </div>
 
-                                <div class="mt-6 flex flex-wrap items-center gap-3">
+                                <div class="mt-6 flex h-12 items-center gap-3">
                                     <button
                                         ref={(el) => {
                                             itemRefs.current["hero:0"] = el
                                         }}
                                         type="button"
+                                        data-focused={
+                                            inContent && section === "hero" && index === 0
+                                                ? "true"
+                                                : undefined
+                                        }
                                         onClick={() => {
                                             setSection("hero")
                                             setIndex(0)
                                             playSpotlight()
                                         }}
                                         class={cn(
-                                            "inline-flex h-12 items-center gap-2.5 rounded-full px-6 text-[15px] font-semibold transition-[transform,box-shadow,opacity] duration-[180ms] ease-[var(--ease-tv)]",
-                                            "bg-focus-bg text-focus-text",
-                                            inContent && section === "hero" && index === 0
-                                                ? "scale-[1.045] shadow-[0_14px_40px_rgba(0,0,0,0.62),0_0_0_2px_rgba(255,255,255,0.45)]"
-                                                : "opacity-92 hover:scale-[1.02]",
+                                            "tv-pill-primary inline-flex h-12 items-center gap-2.5 rounded-full border px-6 text-[16px] font-medium tracking-[-0.015em] whitespace-nowrap cursor-pointer transition-[transform,background-color,color,border-color,box-shadow] duration-[180ms] ease-[var(--ease-tv)]",
+                                            inContent &&
+                                                section === "hero" &&
+                                                index === 0 &&
+                                                "tv-pill-focused",
                                         )}
                                     >
                                         <span>
@@ -1090,16 +1243,22 @@ export function HomeScreen() {
                                             itemRefs.current["hero:1"] = el
                                         }}
                                         type="button"
+                                        data-focused={
+                                            inContent && section === "hero" && index === 1
+                                                ? "true"
+                                                : undefined
+                                        }
                                         onClick={() => {
                                             setSection("hero")
                                             setIndex(1)
                                             focusContent("tv")
                                         }}
                                         class={cn(
-                                            "inline-flex h-12 items-center gap-2 rounded-full px-5 text-[15px] font-medium transition-[transform,background-color,color,box-shadow] duration-[180ms] ease-[var(--ease-tv)]",
-                                            inContent && section === "hero" && index === 1
-                                                ? "bg-focus-bg text-focus-text scale-[1.045] shadow-[0_14px_36px_rgba(0,0,0,0.58)]"
-                                                : "bg-[#121824]/72 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)] hover:bg-[#1a2232]/84",
+                                            "inline-flex h-12 items-center gap-2 rounded-full border border-line-2 bg-panel/80 px-5 text-[16px] font-medium tracking-[-0.015em] text-text whitespace-nowrap backdrop-blur-md cursor-pointer transition-[transform,background-color,color,border-color,box-shadow] duration-[180ms] ease-[var(--ease-tv)]",
+                                            inContent &&
+                                                section === "hero" &&
+                                                index === 1 &&
+                                                "tv-pill-focused",
                                         )}
                                     >
                                         <Tv size={16} />
@@ -1110,6 +1269,11 @@ export function HomeScreen() {
                                             itemRefs.current["hero:2"] = el
                                         }}
                                         type="button"
+                                        data-focused={
+                                            inContent && section === "hero" && index === 2
+                                                ? "true"
+                                                : undefined
+                                        }
                                         aria-label={
                                             spotlightSaved
                                                 ? "Remove from favorites"
@@ -1124,10 +1288,12 @@ export function HomeScreen() {
                                             )
                                         }}
                                         class={cn(
-                                            "inline-flex h-12 w-12 items-center justify-center rounded-full transition-[transform,background-color,color,box-shadow] duration-[180ms] ease-[var(--ease-tv)]",
-                                            inContent && section === "hero" && index === 2
-                                                ? "bg-focus-bg text-focus-text scale-[1.06] shadow-[0_14px_36px_rgba(0,0,0,0.58)]"
-                                                : "bg-[#121824]/72 text-white/90 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)] hover:bg-[#1a2232]/84",
+                                            "inline-flex h-12 w-12 items-center justify-center rounded-full border border-line-2 bg-panel/80 backdrop-blur-md cursor-pointer transition-[transform,background-color,color,border-color,box-shadow] duration-[180ms] ease-[var(--ease-tv)]",
+                                            spotlightSaved ? "text-accent" : "text-text/90",
+                                            inContent &&
+                                                section === "hero" &&
+                                                index === 2 &&
+                                                "tv-pill-focused",
                                         )}
                                     >
                                         <Heart
@@ -1140,6 +1306,11 @@ export function HomeScreen() {
                                             itemRefs.current["hero:3"] = el
                                         }}
                                         type="button"
+                                        data-focused={
+                                            inContent && section === "hero" && index === 3
+                                                ? "true"
+                                                : undefined
+                                        }
                                         aria-label={
                                             isPreviewMuted ? "Unmute preview" : "Mute preview"
                                         }
@@ -1150,10 +1321,12 @@ export function HomeScreen() {
                                             toggleHomeMute()
                                         }}
                                         class={cn(
-                                            "inline-flex h-12 w-12 items-center justify-center rounded-full transition-[transform,background-color,color,box-shadow] duration-[180ms] ease-[var(--ease-tv)]",
-                                            inContent && section === "hero" && index === 3
-                                                ? "bg-focus-bg text-focus-text scale-[1.06] shadow-[0_14px_36px_rgba(0,0,0,0.58)]"
-                                                : "bg-[#121824]/72 text-white/90 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)] hover:bg-[#1a2232]/84",
+                                            "inline-flex h-12 w-12 items-center justify-center rounded-full border border-line-2 bg-panel/80 backdrop-blur-md cursor-pointer transition-[transform,background-color,color,border-color,box-shadow] duration-[180ms] ease-[var(--ease-tv)]",
+                                            isPreviewMuted ? "text-text-2" : "text-text",
+                                            inContent &&
+                                                section === "hero" &&
+                                                index === 3 &&
+                                                "tv-pill-focused",
                                         )}
                                     >
                                         {isPreviewMuted ? (
@@ -1166,10 +1339,10 @@ export function HomeScreen() {
                             </div>
                         ) : (
                             <div class="mt-8 max-w-[740px]">
-                                <h1 class="font-display text-[56px] lg:text-[68px] font-semibold tracking-[-0.035em] leading-[1.02] text-white drop-shadow-[0_12px_36px_rgba(0,0,0,0.55)]">
+                                <h1 class="font-display text-[56px] lg:text-[64px] font-semibold tracking-[-0.03em] leading-[1.04] text-text drop-shadow-[0_12px_36px_rgba(0,0,0,0.55)]">
                                     Your TV, live.
                                 </h1>
-                                <p class="mt-3.5 text-[19px] text-white/68">
+                                <p class="mt-3.5 text-[21px] leading-[1.45] tracking-[-0.02em] text-text-2">
                                     {sourceList.length}{" "}
                                     {sourceList.length === 1 ? "source" : "sources"} ready
                                     {totalLoaded > 0
@@ -1182,17 +1355,22 @@ export function HomeScreen() {
                                             itemRefs.current["hero:0"] = el
                                         }}
                                         type="button"
+                                        data-focused={
+                                            inContent && section === "hero" && index === 0
+                                                ? "true"
+                                                : undefined
+                                        }
                                         onClick={() => {
                                             setSection("hero")
                                             setIndex(0)
                                             focusContent("tv")
                                         }}
                                         class={cn(
-                                            "inline-flex h-12 items-center gap-2.5 rounded-full px-6 text-[15px] font-semibold transition-[transform,box-shadow,opacity] duration-[180ms] ease-[var(--ease-tv)]",
-                                            "bg-focus-bg text-focus-text",
-                                            inContent && section === "hero" && index === 0
-                                                ? "scale-[1.045] shadow-[0_14px_40px_rgba(0,0,0,0.6),0_0_0_2px_rgba(255,255,255,0.45)]"
-                                                : "opacity-92 hover:scale-[1.02]",
+                                            "tv-pill-primary inline-flex h-12 items-center gap-2.5 rounded-full border px-6 text-[16px] font-medium tracking-[-0.015em] whitespace-nowrap cursor-pointer transition-[transform,background-color,color,border-color,box-shadow] duration-[180ms] ease-[var(--ease-tv)]",
+                                            inContent &&
+                                                section === "hero" &&
+                                                index === 0 &&
+                                                "tv-pill-focused",
                                         )}
                                     >
                                         <span>Open Live TV</span>
@@ -1203,16 +1381,22 @@ export function HomeScreen() {
                                             itemRefs.current["hero:1"] = el
                                         }}
                                         type="button"
+                                        data-focused={
+                                            inContent && section === "hero" && index === 1
+                                                ? "true"
+                                                : undefined
+                                        }
                                         onClick={() => {
                                             setSection("hero")
                                             setIndex(1)
                                             focusContent("sources")
                                         }}
                                         class={cn(
-                                            "inline-flex h-12 items-center gap-2 rounded-full px-5 text-[15px] font-medium transition-[transform,background-color,color,box-shadow] duration-[180ms] ease-[var(--ease-tv)]",
-                                            inContent && section === "hero" && index === 1
-                                                ? "bg-focus-bg text-focus-text scale-[1.045] shadow-[0_14px_36px_rgba(0,0,0,0.55)]"
-                                                : "bg-[#121824]/72 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)] hover:bg-[#1a2232]/84",
+                                            "inline-flex h-12 items-center gap-2 rounded-full border border-line-2 bg-panel/80 px-5 text-[16px] font-medium tracking-[-0.015em] text-text whitespace-nowrap backdrop-blur-md cursor-pointer transition-[transform,background-color,color,border-color,box-shadow] duration-[180ms] ease-[var(--ease-tv)]",
+                                            inContent &&
+                                                section === "hero" &&
+                                                index === 1 &&
+                                                "tv-pill-focused",
                                         )}
                                     >
                                         <Layers size={16} />
@@ -1226,17 +1410,29 @@ export function HomeScreen() {
                     {/* Shelves */}
                     <div class="flex flex-col gap-7 pb-14">
                         {visibleRecents.length > 0 && (
-                            <section aria-label="Recents" class="flex flex-col gap-3">
-                                <div class="flex items-center justify-between px-12">
-                                    <h2 class="font-display flex items-center gap-2 text-[19px] font-semibold tracking-[-0.015em] text-white/95 drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)]">
-                                        <Clock size={16} class="text-white/65" />
+                            <section
+                                ref={(el) => {
+                                    sectionRefs.current.recents = el
+                                }}
+                                aria-label="Recents"
+                                class="flex flex-col gap-3"
+                            >
+                                <div class="flex items-center justify-between px-14">
+                                    <h2 class="font-display flex items-center gap-2 text-[20px] font-semibold tracking-[-0.02em] text-text drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)]">
+                                        <Clock size={17} class="text-text-2" />
                                         Continue watching
                                     </h2>
-                                    <span class="text-[12px] tabular-nums text-white/44">
+                                    <span class="text-[13px] tabular-nums text-text-3">
                                         {recEntries.length}
                                     </span>
                                 </div>
-                                <div class="flex gap-5 overflow-x-auto scroll-px-12 px-12 py-4 -my-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                <ShelfCarousel
+                                    focusedIndex={inContent && section === "recents" ? index : null}
+                                    itemCount={visibleRecents.length}
+                                    gapClass="gap-5"
+                                    verticalBleedClass="py-4 -my-4"
+                                    testId="home-recents-carousel"
+                                >
                                     {visibleRecents.map((entry, i) => (
                                         <ContinueWatchingCard
                                             key={`${entry.sourceId}:${channelKey(entry.channel)}`}
@@ -1265,31 +1461,43 @@ export function HomeScreen() {
                                             }}
                                         />
                                     ))}
-                                </div>
+                                </ShelfCarousel>
                             </section>
                         )}
 
-                        <section aria-label="Favorites" class="flex flex-col gap-3">
-                            <div class="flex items-center justify-between px-12">
-                                <h2 class="font-display flex items-center gap-2 text-[19px] font-semibold tracking-[-0.015em] text-white/95">
+                        <section
+                            ref={(el) => {
+                                sectionRefs.current.favs = el
+                            }}
+                            aria-label="Favorites"
+                            class="flex flex-col gap-3"
+                        >
+                            <div class="flex items-center justify-between px-14">
+                                <h2 class="font-display flex items-center gap-2 text-[20px] font-semibold tracking-[-0.02em] text-text">
                                     <Star
-                                        size={16}
+                                        size={17}
                                         class={cn(
                                             visibleFavs.length > 0
                                                 ? "fill-current text-warn"
-                                                : "text-white/55",
+                                                : "text-text-2",
                                         )}
                                     />
                                     {visibleFavs.length > 0 ? "Favorites · Live now" : "Favorites"}
                                 </h2>
                                 {favEntries.length > 0 && (
-                                    <span class="text-[12px] tabular-nums text-white/44">
+                                    <span class="text-[13px] tabular-nums text-text-3">
                                         {favEntries.length}
                                     </span>
                                 )}
                             </div>
                             {visibleFavs.length > 0 ? (
-                                <div class="flex gap-4 overflow-x-auto scroll-px-12 px-12 py-3.5 -my-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                <ShelfCarousel
+                                    focusedIndex={inContent && section === "favs" ? index : null}
+                                    itemCount={visibleFavs.length}
+                                    gapClass="gap-4"
+                                    verticalBleedClass="py-3.5 -my-3.5"
+                                    testId="home-favs-carousel"
+                                >
                                     {visibleFavs.map((entry, i) => (
                                         <FavoriteCompactCard
                                             key={`${entry.sourceId}:${channelKey(entry.channel)}`}
@@ -1307,49 +1515,49 @@ export function HomeScreen() {
                                             }}
                                         />
                                     ))}
-                                </div>
+                                </ShelfCarousel>
                             ) : (
-                                <div class="px-12 py-1">
+                                <div class="px-14 py-1">
                                     <button
                                         ref={(el) => {
                                             itemRefs.current["favs:0"] = el
                                         }}
                                         type="button"
+                                        data-focused={
+                                            inContent && section === "favs" && index === 0
+                                                ? "true"
+                                                : undefined
+                                        }
                                         onClick={() => {
                                             setSection("favs")
                                             setIndex(0)
                                             focusContent("tv")
                                         }}
                                         class={cn(
-                                            "flex w-full max-w-[520px] items-center gap-4 rounded-[16px] px-5 py-4 text-left transition-[transform,background-color,color,box-shadow] duration-[200ms] ease-[var(--ease-tv)]",
-                                            inContent && section === "favs" && index === 0
-                                                ? "bg-focus-bg text-focus-text scale-[1.02] shadow-[0_18px_44px_rgba(0,0,0,0.6)]"
-                                                : "bg-[#0c111a]/82 text-white/90 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08),0_8px_24px_rgba(0,0,0,0.28)] hover:bg-[#121926]/88",
+                                            "tv-card flex w-full max-w-[520px] items-center gap-4 p-5 text-left text-text cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.28)]",
+                                            inContent &&
+                                                section === "favs" &&
+                                                index === 0 &&
+                                                "tv-card-focused scale-[1.02]",
                                         )}
                                     >
                                         <span
                                             aria-hidden="true"
                                             class={cn(
-                                                "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl",
-                                                inContent && section === "favs" && index === 0
-                                                    ? "bg-black/10 text-focus-text"
-                                                    : "bg-white/[0.08] text-warn",
+                                                "flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border border-line bg-surface-2 text-warn",
+                                                inContent &&
+                                                    section === "favs" &&
+                                                    index === 0 &&
+                                                    "border-accent/40 bg-accent-soft text-accent",
                                             )}
                                         >
                                             <Star size={19} />
                                         </span>
                                         <span class="min-w-0 flex-1">
-                                            <span class="block text-[15px] font-semibold">
+                                            <span class="block text-[16px] font-semibold tracking-[-0.015em]">
                                                 Add favorites for quick access
                                             </span>
-                                            <span
-                                                class={cn(
-                                                    "mt-0.5 block text-[12px]",
-                                                    inContent && section === "favs" && index === 0
-                                                        ? "text-focus-text/68"
-                                                        : "text-white/52",
-                                                )}
-                                            >
+                                            <span class="mt-0.5 block text-[13px] text-text-2">
                                                 Open Live TV and star the channels you watch most.
                                             </span>
                                         </span>
@@ -1359,40 +1567,44 @@ export function HomeScreen() {
                         </section>
 
                         {/* Sources compact shelf */}
-                        <section aria-label="Your sources" class="flex flex-col gap-3">
-                            <div class="flex items-center justify-between px-12">
-                                <h2 class="font-display flex items-center gap-2 text-[19px] font-semibold tracking-[-0.015em] text-white/95">
-                                    <Layers size={16} class="text-white/65" />
+                        <section
+                            ref={(el) => {
+                                sectionRefs.current.sources = el
+                            }}
+                            aria-label="Your sources"
+                            class="flex flex-col gap-3"
+                        >
+                            <div class="flex items-center justify-between px-14">
+                                <h2 class="font-display flex items-center gap-2 text-[20px] font-semibold tracking-[-0.02em] text-text">
+                                    <Layers size={17} class="text-text-2" />
                                     Your sources
                                 </h2>
-                                <span class="text-[12px] tabular-nums text-white/44">
+                                <span class="text-[13px] tabular-nums text-text-3">
                                     {sourceList.length}
                                 </span>
                             </div>
-                            <div class="flex gap-4 overflow-x-auto scroll-px-12 px-12 py-3.5 -my-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                            <ShelfCarousel
+                                focusedIndex={inContent && section === "sources" ? index : null}
+                                itemCount={sourceList.length}
+                                gapClass="gap-4"
+                                verticalBleedClass="py-3.5 -my-3.5"
+                                testId="home-sources-carousel"
+                            >
                                 {sourceList.map((src, i) => {
                                     const focused =
                                         inContent && section === "sources" && index === i
                                     const isActive = src.id === currentSourceId
                                     const st = statusMap[src.id]
-                                    const countText =
+                                    const detailText =
                                         st?.status === "ready"
                                             ? `${(st.count ?? 0).toLocaleString()} ch`
                                             : st?.status === "loading"
                                               ? (st.progress?.label ?? "Loading")
                                               : st?.status === "error"
-                                                ? "Error"
-                                                : KIND_LABEL[src.kind]
-                                    const stateText =
-                                        st?.status === "ready"
-                                            ? isActive
-                                                ? "Connected"
-                                                : "Active"
-                                            : st?.status === "error"
-                                              ? "Retry"
-                                              : isActive
-                                                ? "Active"
-                                                : "Open"
+                                                ? "Error · Retry"
+                                                : isActive
+                                                  ? "Ready"
+                                                  : "Open"
                                     return (
                                         <button
                                             key={src.id}
@@ -1400,52 +1612,44 @@ export function HomeScreen() {
                                                 itemRefs.current[`sources:${i}`] = el
                                             }}
                                             type="button"
+                                            data-focused={focused ? "true" : undefined}
                                             onClick={() => {
                                                 setSection("sources")
                                                 setIndex(i)
                                                 openSourceInLiveTv(src.id)
                                             }}
                                             class={cn(
-                                                "flex w-[272px] xl:w-[292px] shrink-0 items-center gap-3.5 rounded-[16px] px-4 py-3.5 text-left outline-none transition-[transform,background-color,box-shadow] duration-[200ms] ease-[var(--ease-tv)]",
-                                                focused
-                                                    ? "scale-[1.035] bg-[#161e2c]/95 shadow-[inset_0_0_0_2px_rgba(244,247,251,0.92),0_18px_40px_rgba(0,0,0,0.58)]"
-                                                    : "bg-[#0c111a]/82 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08),0_10px_26px_rgba(0,0,0,0.34)] hover:bg-[#121926]/88",
+                                                "tv-card flex h-[78px] w-[304px] xl:w-[328px] shrink-0 items-center justify-between gap-3.5 px-4 py-3 text-left outline-none cursor-pointer shadow-[0_10px_26px_rgba(0,0,0,0.34)]",
+                                                isActive && !focused && "border-accent/55",
+                                                focused && "tv-card-focused",
                                             )}
                                         >
-                                            <span
-                                                aria-hidden="true"
-                                                class={cn(
-                                                    "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors",
-                                                    focused
-                                                        ? "bg-white/[0.14] text-white"
-                                                        : "bg-white/[0.07] text-white/70",
-                                                )}
-                                            >
-                                                <SourceKindIcon kind={src.kind} />
-                                            </span>
                                             <span class="min-w-0 flex-1">
                                                 <span
                                                     class={cn(
-                                                        "block truncate text-[15px] font-semibold",
-                                                        focused ? "text-white" : "text-white/92",
+                                                        "block truncate text-[16px] leading-[22px] font-semibold tracking-[-0.015em]",
+                                                        focused ? "text-text" : "text-text/92",
                                                     )}
                                                 >
                                                     {src.name || KIND_LABEL[src.kind]}
                                                 </span>
-                                                <span class="mt-0.5 block truncate text-[12px] text-white/48">
-                                                    {countText} · {stateText}
+                                                <span class="mt-0.5 block truncate text-[13px] leading-[18px] tabular-nums text-text-2">
+                                                    <span class="font-medium text-accent">
+                                                        {KIND_LABEL[src.kind]}
+                                                    </span>
+                                                    {` · ${detailText}`}
                                                 </span>
                                             </span>
                                             {isActive && (
-                                                <span
-                                                    aria-hidden="true"
-                                                    class="h-2.5 w-2.5 shrink-0 rounded-full bg-ok shadow-[0_0_10px_var(--t-ok)]"
-                                                />
+                                                <span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-ok/35 bg-gradient-to-r from-ok/20 via-ok/10 to-transparent px-2.5 py-0.5 text-[12px] font-semibold leading-tight tracking-[-0.01em] text-ok">
+                                                    <span class="h-1.5 w-1.5 rounded-full bg-ok" />
+                                                    Active
+                                                </span>
                                             )}
                                         </button>
                                     )
                                 })}
-                            </div>
+                            </ShelfCarousel>
                         </section>
                     </div>
                 </div>
