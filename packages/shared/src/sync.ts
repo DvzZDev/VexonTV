@@ -1,5 +1,5 @@
 import type { SourceDraft } from "./source"
-import { normalizeSourceDraft } from "./source"
+import { normalizeSourceDraft, parseProxyUrl } from "./source"
 
 export const PAIR_CODE_LENGTH = 6
 export const PAIR_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -166,6 +166,18 @@ export function normalizeSyncSourceItem(input: unknown): SyncSourceItem {
             source: "text",
             name,
             textOmitted: true,
+        }
+        const rawProxyUrl = record.proxyUrl
+        if (rawProxyUrl !== undefined && rawProxyUrl !== null) {
+            if (typeof rawProxyUrl !== "string") {
+                throw new Error('Source field "proxyUrl" must be a string')
+            }
+            const trimmedProxy = rawProxyUrl.trim()
+            if (trimmedProxy) {
+                const validProxy = parseProxyUrl(trimmedProxy)
+                if (!validProxy) throw new Error("Proxy URL must start with http:// or https://")
+                item.proxyUrl = validProxy
+            }
         }
         if (channelCount !== undefined) item.channelCount = channelCount
         return item

@@ -352,6 +352,7 @@ export function playWithDevEngine(
     url: string,
     video: HTMLVideoElement,
     callbacks: DevPlayCallbacks,
+    options?: { originalUrl?: string; skipDevProxy?: boolean },
 ): void {
     stopDevEngine()
     if (!url) return
@@ -359,14 +360,15 @@ export function playWithDevEngine(
     activeVideo = video
     activeCallbacks = callbacks
     const emit = createEmitter(callbacks, token, () => token === sessionToken)
-    const proxiedUrl = devProxyUrl(url)
+    const originalUrl = options?.originalUrl || url
+    const proxiedUrl = options?.skipDevProxy ? url : devProxyUrl(url)
     startTimer = setTimeout(() => {
         startTimer = null
         failPlayback("The channel is not responding", token)
     }, START_TIMEOUT_MS)
 
     void (async () => {
-        const kind = await resolveEngineKind(url, proxiedUrl, emit)
+        const kind = await resolveEngineKind(originalUrl, proxiedUrl, emit)
         if (kind === null || !emit.active()) return
         emit.engine(engineLabelForKind(kind))
         if (kind === "hls") await startHls(proxiedUrl, video, emit)

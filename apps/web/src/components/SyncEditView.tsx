@@ -9,6 +9,7 @@ import {
     normalizeSyncSourceItem,
     originOf,
     parsePortal,
+    parseProxyUrl,
 } from "@vexontv/shared"
 import {
     displayName,
@@ -30,6 +31,7 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
     const [xtreamPass, setXtreamPass] = useState("")
     const [stalkerUrl, setStalkerUrl] = useState("")
     const [stalkerMac, setStalkerMac] = useState("")
+    const [proxyUrl, setProxyUrl] = useState("")
     const [saving, setSaving] = useState(false)
     const [removing, setRemoving] = useState(false)
     const [error, setError] = useState<string | null>(null)
@@ -51,6 +53,7 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
                 setXtreamPass(found.pass ?? "")
                 setStalkerUrl(found.origin ?? "")
                 setStalkerMac(found.mac ?? "")
+                setProxyUrl(found.proxyUrl ?? "")
             }
             setReady(true)
         })
@@ -93,13 +96,32 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
         event.preventDefault()
         if (!item || saving || removing) return
         const trimmedName = name.trim()
+        const trimmedProxy = proxyUrl.trim()
+        let validProxy: string | undefined
+        if (!item.textOmitted && trimmedProxy) {
+            const parsed = parseProxyUrl(trimmedProxy)
+            if (!parsed) {
+                setError("Start the proxy URL with http:// or https://")
+                return
+            }
+            validProxy = parsed
+        }
+        const proxyField = validProxy ? { proxyUrl: validProxy } : {}
 
         try {
             let updated: SyncSourceItem
-            if (isInlineM3u) {
-                updated = normalizeSyncSourceItem({
+            if (item.textOmitted) {
+                const normalized = normalizeSyncSourceItem({
                     ...item,
                     name: trimmedName || item.name || "Pasted list",
+                })
+                updated = item.proxyUrl ? { ...normalized, proxyUrl: item.proxyUrl } : normalized
+            } else if (isInlineM3u) {
+                const { proxyUrl: _previousProxyUrl, ...restItem } = item
+                updated = normalizeSyncSourceItem({
+                    ...restItem,
+                    name: trimmedName || item.name || "Pasted list",
+                    ...proxyField,
                 })
             } else if (item.kind === "m3u") {
                 const url = m3uUrl.trim()
@@ -116,6 +138,7 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
                     source: "url",
                     url,
                     name: trimmedName || hostOf(url),
+                    ...proxyField,
                 })
                 updated = normalizeSyncSourceItem({
                     ...draft,
@@ -137,6 +160,7 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
                     name: trimmedName || hostOf(portal.origin),
                     ...(item.token ? { token: item.token } : {}),
                     ...(item.endpoint ? { endpoint: item.endpoint } : {}),
+                    ...proxyField,
                 })
                 updated = normalizeSyncSourceItem({
                     ...draft,
@@ -162,6 +186,7 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
                     name: trimmedName || hostOf(origin),
                     ...(item.token ? { token: item.token } : {}),
                     ...(item.endpoint ? { endpoint: item.endpoint } : {}),
+                    ...proxyField,
                 })
                 updated = normalizeSyncSourceItem({
                     ...draft,
@@ -318,6 +343,45 @@ export default function SyncEditView({ code: rawCode, id }: { code: string; id: 
                                 onInput={(event) => setStalkerMac(event.currentTarget.value)}
                             />
                         </label>
+                    </div>
+                )}
+
+                {!item.textOmitted && (
+                    <div>
+                        <div class="ios-group">
+                            <label class="block px-4 py-3">
+                                <span class="block text-[12px] font-medium text-muted">
+                                    Proxy / Relay URL <span class="text-faint">(optional)</span>
+                                </span>
+                                <input
+                                    class="ios-input mt-1 h-7"
+                                    type="url"
+                                    value={proxyUrl}
+                                    placeholder="https://relay.example.com/?token=..."
+                                    autoComplete="off"
+                                    autoCapitalize="none"
+                                    autoCorrect="off"
+                                    spellcheck={false}
+                                    disabled={busy}
+                                    onInput={(event) => {
+                                        setProxyUrl(event.currentTarget.value)
+                                        setError(null)
+                                    }}
+                                />
+                            </label>
+                        </div>
+                        <div class="mt-1.5 space-y-1 px-1">
+                            <p class="text-[12px] leading-relaxed text-faint">
+                                Optional. Traffic and source credentials pass through this relay.
+                                Use HTTPS when possible.
+                            </p>
+                            {proxyUrl.trim().toLowerCase().startsWith("http://") && (
+                                <p class="text-[12px] leading-relaxed text-amber-300/90">
+                                    This relay uses unencrypted HTTP. Your credentials may be
+                                    visible on the network.
+                                </p>
+                            )}
+                        </div>
                     </div>
                 )}
 

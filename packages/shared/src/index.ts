@@ -10,13 +10,16 @@ export type {
 } from "./source"
 export {
     hostOf,
+    isProxiedUrl,
     isValidMac,
     normalizeSourceDraft,
     originOf,
     parseAuto,
     parseLiveUrl,
     parsePortal,
+    parseProxyUrl,
     parseXtreamUrl,
+    resolveProxyUrl,
 } from "./source"
 
 export type {

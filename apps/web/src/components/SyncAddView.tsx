@@ -9,6 +9,7 @@ import {
     originOf,
     parseAuto,
     parsePortal,
+    parseProxyUrl,
 } from "@vexontv/shared"
 import {
     addSourceLive,
@@ -49,6 +50,7 @@ export default function SyncAddView({ code: rawCode }: { code: string }) {
     const [xtreamPass, setXtreamPass] = useState("")
     const [stalkerUrl, setStalkerUrl] = useState("")
     const [stalkerMac, setStalkerMac] = useState("")
+    const [proxyUrl, setProxyUrl] = useState("")
     const [canClipboardRead, setCanClipboardRead] = useState(false)
     const [sending, setSending] = useState(false)
     const [sent, setSent] = useState(false)
@@ -122,12 +124,20 @@ export default function SyncAddView({ code: rawCode }: { code: string }) {
 
     function buildDraft(): { draft: SourceDraft } | { error: string } {
         const trimmedName = name.trim()
+        const trimmedProxy = proxyUrl.trim()
+        let validProxy: string | undefined
+        if (trimmedProxy) {
+            const parsed = parseProxyUrl(trimmedProxy)
+            if (!parsed) return { error: "Start the proxy URL with http:// or https://" }
+            validProxy = parsed
+        }
+        const proxyField = validProxy ? { proxyUrl: validProxy } : {}
         if (mode === "smart") {
             const result = parseAuto(smartText, trimmedName || undefined)
             if ("error" in result) {
                 return { error: "We couldn't recognize that. Try Link, Login, or MAC." }
             }
-            return { draft: result.list }
+            return { draft: { ...result.list, ...proxyField } }
         }
         if (mode === "m3u") {
             if (m3uText.trim()) {
@@ -139,6 +149,7 @@ export default function SyncAddView({ code: rawCode }: { code: string }) {
                         source: "text",
                         text: m3uText,
                         name: trimmedName || fallbackName,
+                        ...proxyField,
                     },
                 }
             }
@@ -151,6 +162,7 @@ export default function SyncAddView({ code: rawCode }: { code: string }) {
                     source: "url",
                     url,
                     name: trimmedName || hostOf(url),
+                    ...proxyField,
                 },
             }
         }
@@ -165,6 +177,7 @@ export default function SyncAddView({ code: rawCode }: { code: string }) {
                     user: portal.user,
                     pass: portal.pass,
                     name: trimmedName || hostOf(portal.origin),
+                    ...proxyField,
                 },
             }
         }
@@ -180,6 +193,7 @@ export default function SyncAddView({ code: rawCode }: { code: string }) {
                 origin,
                 mac,
                 name: trimmedName || hostOf(origin),
+                ...proxyField,
             },
         }
     }
@@ -490,6 +504,43 @@ export default function SyncAddView({ code: rawCode }: { code: string }) {
                             onInput={(event) => setName(event.currentTarget.value)}
                         />
                     </label>
+                </div>
+
+                <div>
+                    <div class="ios-group">
+                        <label class="block px-4 py-3">
+                            <span class="block text-[12px] font-medium text-muted">
+                                Proxy / Relay URL <span class="text-faint">(optional)</span>
+                            </span>
+                            <input
+                                class="ios-input mt-1 h-7"
+                                type="url"
+                                value={proxyUrl}
+                                placeholder="https://relay.example.com/?token=..."
+                                autoComplete="off"
+                                autoCapitalize="none"
+                                autoCorrect="off"
+                                spellcheck={false}
+                                disabled={sending}
+                                onInput={(event) => {
+                                    setProxyUrl(event.currentTarget.value)
+                                    setError(null)
+                                }}
+                            />
+                        </label>
+                    </div>
+                    <div class="mt-1.5 space-y-1 px-1">
+                        <p class="text-[12px] leading-relaxed text-faint">
+                            Optional. Traffic and source credentials pass through this relay. Use
+                            HTTPS when possible.
+                        </p>
+                        {proxyUrl.trim().toLowerCase().startsWith("http://") && (
+                            <p class="text-[12px] leading-relaxed text-amber-300/90">
+                                This relay uses unencrypted HTTP. Your credentials may be visible on
+                                the network.
+                            </p>
+                        )}
+                    </div>
                 </div>
 
                 {error && (

@@ -1,5 +1,5 @@
-import { Image, Maximize2, Play } from "lucide-preact"
-import { useEffect, useState } from "preact/hooks"
+import { Globe, Image, Maximize2, Play } from "lucide-preact"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { Button } from "../components/ui/Button"
 import {
     focusZone,
@@ -13,7 +13,9 @@ import {
     DISPLAY_METHOD_LABELS,
     DISPLAY_METHODS,
     displayMethod,
+    proxyUrl,
     setDisplayMethodPref,
+    setProxyUrl,
     toggleAutoplayLast,
 } from "../core/library"
 import { player } from "../core/player"
@@ -43,6 +45,13 @@ function activeAspectIndex(): number {
     return clampAspectIndex(DISPLAY_METHODS.indexOf(displayMethod.value))
 }
 
+const PROXY_ERROR = "Proxy URL must start with http:// or https://"
+const PROXY_MAX_INDEX = 2
+
+function clampProxyIndex(index: number): number {
+    return Math.min(Math.max(index, 0), PROXY_MAX_INDEX)
+}
+
 function isThemesSection(section: string): boolean {
     return section === "themes"
 }
@@ -55,6 +64,43 @@ export function SettingsScreen() {
     function commitFocus(next: ContentFocusPos): void {
         setFocusState(next)
         setContentFocus("settings", next)
+    }
+
+    const [proxyDraft, setProxyDraft] = useState(() => proxyUrl.value)
+    const [proxyError, setProxyError] = useState<string | null>(null)
+    const [proxyNotice, setProxyNotice] = useState<string | null>(null)
+    const [proxyInputFocused, setProxyInputFocused] = useState(false)
+    const proxyInputRef = useRef<HTMLInputElement>(null)
+
+    function saveProxyValue(): void {
+        const raw = proxyDraft.trim()
+        if (!raw) {
+            clearProxyValue()
+            return
+        }
+        if (!setProxyUrl(raw)) {
+            setProxyError(PROXY_ERROR)
+            setProxyNotice(null)
+            return
+        }
+        setProxyDraft(proxyUrl.value)
+        setProxyError(null)
+        setProxyNotice("Proxy saved.")
+        commitFocus({ section: "proxy", index: 0 })
+    }
+
+    function clearProxyValue(): void {
+        setProxyUrl("")
+        setProxyDraft("")
+        setProxyError(null)
+        setProxyNotice("Proxy cleared.")
+        commitFocus({ section: "proxy", index: 0 })
+    }
+
+    function focusProxyInput(): void {
+        setProxyInputFocused(true)
+        proxyInputRef.current?.focus()
+        commitFocus({ section: "proxy", index: 0 })
     }
 
     useEffect(() => {
@@ -130,7 +176,10 @@ export function SettingsScreen() {
                     commitFocus({ section: "autoplay", index: 0 })
                     return true
                 }
-                if (dir === "down") return true
+                if (dir === "down") {
+                    commitFocus({ section: "proxy", index: 0 })
+                    return true
+                }
                 if (dir === "left") {
                     if (index === 0) return false
                     commitFocus({ section: "aspect", index: index - 1 })
@@ -151,9 +200,37 @@ export function SettingsScreen() {
                 return true
             }
 
+            if (focus.section === "proxy") {
+                const index = clampProxyIndex(focus.index)
+                if (dir === "up") {
+                    commitFocus({ section: "aspect", index: activeAspectIndex() })
+                    return true
+                }
+                if (dir === "down") return true
+                if (dir === "left") {
+                    if (index === 0) return false
+                    commitFocus({ section: "proxy", index: index - 1 })
+                    return true
+                }
+                if (dir === "right") {
+                    commitFocus({
+                        section: "proxy",
+                        index: Math.min(PROXY_MAX_INDEX, index + 1),
+                    })
+                    return true
+                }
+                if (dir === "select") {
+                    if (index === 0) focusProxyInput()
+                    else if (index === 1) saveProxyValue()
+                    else clearProxyValue()
+                    return true
+                }
+                return true
+            }
+
             return true
         })
-    }, [focus])
+    }, [focus, proxyDraft])
 
     const inContent = focusZone.value === "content"
     const activeIndex = clampThemeIndex(focus.index)
@@ -163,6 +240,9 @@ export function SettingsScreen() {
     const aspectFocused = inContent && focus.section === "aspect"
     const aspectIndex =
         focus.section === "aspect" ? clampAspectIndex(focus.index) : activeAspectIndex()
+    const proxyFocused = inContent && focus.section === "proxy"
+    const proxyIndex = focus.section === "proxy" ? clampProxyIndex(focus.index) : 0
+    const proxyInsecure = /^http:\/\//i.test(proxyDraft.trim())
 
     function selectTheme(theme: ThemeMeta, index: number): void {
         setTheme(theme.id)
@@ -348,6 +428,100 @@ export function SettingsScreen() {
                                 )
                             })}
                         </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="rounded-2xl bg-panel px-6 py-5">
+                <h2 class="font-display mb-4 text-sm font-medium tracking-[0.12em] text-text-3 uppercase">
+                    Proxy / Relay
+                </h2>
+                <div
+                    class={cn(
+                        "flex items-start justify-between gap-6 rounded-xl bg-white/[0.05] px-4 py-4",
+                        proxyFocused && "tv-card-focused",
+                    )}
+                >
+                    <div class="flex min-w-0 flex-1 items-start gap-4">
+                        <div class="rounded-xl bg-white/[0.05] p-2.5 text-text-2">
+                            <Globe size={20} />
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <label class="flex flex-col gap-2.5">
+                                <span class="text-[14px] font-medium text-text-2">
+                                    Proxy / Relay URL
+                                </span>
+                                <input
+                                    ref={proxyInputRef}
+                                    type="url"
+                                    aria-label="Proxy / Relay URL"
+                                    placeholder="https://relay.example.com/?token=..."
+                                    value={proxyDraft}
+                                    autoComplete="off"
+                                    onInput={(event) => {
+                                        setProxyDraft(event.currentTarget.value)
+                                        setProxyError(null)
+                                        setProxyNotice(null)
+                                    }}
+                                    onFocus={() => {
+                                        setProxyInputFocused(true)
+                                        commitFocus({ section: "proxy", index: 0 })
+                                    }}
+                                    onBlur={() => setProxyInputFocused(false)}
+                                    onKeyDown={(event) => {
+                                        if (event.key === "Escape") {
+                                            event.currentTarget.blur()
+                                            event.preventDefault()
+                                        }
+                                    }}
+                                    class={cn(
+                                        "w-full bg-white/[0.07] focus:bg-white/[0.11] focus:outline-none text-text placeholder:text-text-3 px-4 rounded-[10px] text-[17px] h-[54px] transition-[background-color,box-shadow] duration-[160ms] ease-[var(--ease-tv)]",
+                                        proxyFocused &&
+                                            proxyIndex === 0 &&
+                                            !proxyInputFocused &&
+                                            "bg-white/[0.12] shadow-[0_0_0_1.5px_rgba(255,255,255,0.6)]",
+                                    )}
+                                />
+                            </label>
+                            {proxyError && (
+                                <p role="alert" class="mt-2 text-[13px] text-danger">
+                                    {proxyError}
+                                </p>
+                            )}
+                            {proxyNotice && !proxyError && (
+                                <p role="status" class="mt-2 text-[13px] text-text-2">
+                                    {proxyNotice}
+                                </p>
+                            )}
+                            {proxyInsecure && (
+                                <p role="note" class="mt-2 text-[13px] text-warn">
+                                    Plain http:// relays send credentials and stream URLs
+                                    unencrypted. Use https:// when possible.
+                                </p>
+                            )}
+                            <p class="mt-2 text-[13px] text-text-3">
+                                Traffic and source credentials pass through this relay. Per-source
+                                settings override this default.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                        <Button
+                            variant="primary"
+                            size="md"
+                            focused={proxyFocused && proxyIndex === 1}
+                            onClick={saveProxyValue}
+                        >
+                            Save
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            size="md"
+                            focused={proxyFocused && proxyIndex === 2}
+                            onClick={clearProxyValue}
+                        >
+                            Clear
+                        </Button>
                     </div>
                 </div>
             </section>

@@ -34,11 +34,13 @@ import { LiveTvScreen } from "./screens/LiveTvScreen"
 import { SettingsScreen } from "./screens/SettingsScreen"
 import { SourcesScreen } from "./screens/SourcesScreen"
 import { initTheme } from "./theme/themes"
+import type { Source } from "./types/domain"
 
 export function App() {
     const videoRef = useRef<HTMLVideoElement>(null)
     const hardware = player.hardware()
     const [addOpen, setAddOpen] = useState(false)
+    const [editingSource, setEditingSource] = useState<Source | null>(null)
     const [phoneSyncOpen, setPhoneSyncOpen] = useState(false)
 
     useEffect(() => {
@@ -74,11 +76,18 @@ export function App() {
     }, [])
 
     function openAddModal() {
+        setEditingSource(null)
+        setAddOpen(true)
+    }
+
+    function openEditSource(source: Source) {
+        setEditingSource(source)
         setAddOpen(true)
     }
 
     function closeAddModal() {
         setAddOpen(false)
+        setEditingSource(null)
     }
 
     function openPhoneSyncModal() {
@@ -170,6 +179,7 @@ export function App() {
                             <SourcesScreen
                                 onOpenAdd={openAddModal}
                                 onOpenPhoneSync={openPhoneSyncModal}
+                                onEditSource={openEditSource}
                             />
                         ) : route === "tv" ? (
                             <LiveTvScreen />
@@ -182,7 +192,7 @@ export function App() {
                 </main>
             </div>
             {playing && <PlayerOverlay />}
-            <AddSourceModal open={addOpen} onClose={closeAddModal} />
+            <AddSourceModal open={addOpen} initial={editingSource} onClose={closeAddModal} />
             <PhoneSyncModal open={phoneSyncOpen} onClose={closePhoneSyncModal} />
             <UpdateModal
                 open={updateModalOpen.value}

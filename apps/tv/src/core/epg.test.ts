@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { resolveProxyUrl } from "@vexontv/shared"
 import {
     decodeXmlEntities,
     ensureEpgLoaded,
@@ -150,6 +151,43 @@ describe("epg (XMLTV)", () => {
         )
         expect(slice.map((p) => p.title)).toEqual(["Espejo Público", "Cocina Abierta"])
         expect(getGuideChannels(epgUrl)).toHaveLength(1)
+    })
+
+    it("isolates cache entries per proxyUrl and requests raw=1 when proxied", async () => {
+        const now = Date.now()
+        const makeXml = (title: string) => `<tv>
+            <channel id="la1.es"><display-name>La 1</display-name></channel>
+            <programme start="${toXmltvUtc(now - 10 * 60_000)}" stop="${toXmltvUtc(now + 50 * 60_000)}" channel="la1.es">
+                <title>${title}</title>
+            </programme>
+        </tv>`
+        const fetchMock = vi.fn((url: string) =>
+            Promise.resolve(
+                xmlResponse(
+                    url === "https://example.com/epg.xml"
+                        ? makeXml("Direct Show")
+                        : makeXml("Proxied Show"),
+                ),
+            ),
+        )
+        vi.stubGlobal("fetch", fetchMock)
+        const epgUrl = "https://example.com/epg.xml"
+        const proxy = "https://relay.example/proxy"
+
+        const direct = await ensureEpgLoaded(epgUrl)
+        const proxied = await ensureEpgLoaded(epgUrl, proxy)
+
+        expect(fetchMock).toHaveBeenCalledTimes(2)
+        expect(fetchMock.mock.calls[0][0]).toBe(epgUrl)
+        const proxiedUrl = resolveProxyUrl(proxy, epgUrl, { raw: true })
+        expect(proxiedUrl).toContain("raw=1")
+        expect(fetchMock.mock.calls[1][0]).toBe(proxiedUrl)
+        expect(direct).not.toBe(proxied)
+        expect(getGuideChannels(epgUrl)).toHaveLength(1)
+        expect(getGuideChannels(epgUrl, proxy)).toHaveLength(1)
+        const channel = { name: "La 1", group: "TV", logo: "", url: "" }
+        expect(getNowAndNext(channel, epgUrl, now)[0]?.title).toBe("Direct Show")
+        expect(getNowAndNext(channel, epgUrl, now, proxy)[0]?.title).toBe("Proxied Show")
     })
 
     it("matches compact TDTChannels IDs and strips @SD/@HD suffixes", async () => {

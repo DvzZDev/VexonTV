@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
     hostOf,
+    isProxiedUrl,
     isValidMac,
     normalizeSourceDraft,
     originOf,
@@ -8,7 +9,9 @@ import {
     parseHttpUrl,
     parseLiveUrl,
     parsePortal,
+    parseProxyUrl,
     parseXtreamUrl,
+    resolveProxyUrl,
     safeDecodeURIComponent,
 } from "./source"
 
@@ -112,6 +115,135 @@ describe("URL parsing", () => {
             id: "12",
         })
         expect(parseLiveUrl("http://panel.example/movie/u/p/1.mp4")).toBeNull()
+    })
+})
+
+describe("proxy URL helpers", () => {
+    const target = "https://panel.example/live/u/p/1.ts"
+
+    it("parseProxyUrl accepts base and {url} template proxies", () => {
+        expect(parseProxyUrl("https://relay.example")).toBe("https://relay.example")
+        expect(parseProxyUrl("  http://relay.example/proxy  ")).toBe("http://relay.example/proxy")
+        expect(parseProxyUrl("https://relay.example/proxy?token=abc")).toBe(
+            "https://relay.example/proxy?token=abc",
+        )
+        expect(parseProxyUrl("https://relay.example/proxy/{url}")).toBe(
+            "https://relay.example/proxy/{url}",
+        )
+        expect(parseProxyUrl("https://relay.example/proxy?token=abc&url={url}")).toBe(
+            "https://relay.example/proxy?token=abc&url={url}",
+        )
+    })
+
+    it("parseProxyUrl rejects invalid values", () => {
+        expect(parseProxyUrl()).toBeNull()
+        expect(parseProxyUrl("   ")).toBeNull()
+        expect(parseProxyUrl("ftp://relay.example")).toBeNull()
+        expect(parseProxyUrl("https://user:pass@relay.example")).toBeNull()
+        expect(parseProxyUrl("https://relay.example/\x00")).toBeNull()
+        expect(parseProxyUrl("https://relay.example\n/proxy")).toBeNull()
+        expect(parseProxyUrl("https://relay.example\\proxy")).toBeNull()
+        expect(parseProxyUrl("javascript:alert(1)")).toBeNull()
+    })
+
+    it("isProxiedUrl detects already proxied URLs", () => {
+        expect(
+            isProxiedUrl(
+                "https://relay.example/proxy?url=https%3A%2F%2Ftarget.example%2Fstream.ts",
+                "https://relay.example/proxy",
+            ),
+        ).toBe(true)
+        expect(
+            isProxiedUrl(
+                "https://relay.example/proxy/https%3A%2F%2Ftarget.example%2Flive%2F1.ts",
+                "https://relay.example/proxy/{url}",
+            ),
+        ).toBe(true)
+        expect(
+            isProxiedUrl(
+                "https://relay.example/proxy?token=abc&url=https%3A%2F%2Ftarget.example%2F1.ts",
+                "https://relay.example/proxy?token=abc&url={url}",
+            ),
+        ).toBe(true)
+    })
+
+    it("isProxiedUrl rejects non-matching proxies and missing url params", () => {
+        expect(
+            isProxiedUrl(
+                "https://other.example/proxy?url=https%3A%2F%2Ftarget.example%2Fstream.ts",
+                "https://relay.example/proxy",
+            ),
+        ).toBe(false)
+        expect(
+            isProxiedUrl(
+                "https://relay.example/other?url=https%3A%2F%2Ftarget.example%2Fstream.ts",
+                "https://relay.example/proxy",
+            ),
+        ).toBe(false)
+        expect(
+            isProxiedUrl("https://relay.example/proxy?token=abc", "https://relay.example/proxy"),
+        ).toBe(false)
+        expect(isProxiedUrl("https://relay.example/proxy", "ftp://relay.example")).toBe(false)
+        expect(isProxiedUrl("blob:https://relay.example/1", "https://relay.example/proxy")).toBe(
+            false,
+        )
+    })
+
+    it("resolveProxyUrl leaves target untouched without a usable proxy", () => {
+        expect(resolveProxyUrl(undefined, target)).toBe(target)
+        expect(resolveProxyUrl(null, target)).toBe(target)
+        expect(resolveProxyUrl("", target)).toBe(target)
+        expect(resolveProxyUrl("ftp://relay.example", target)).toBe(target)
+        expect(resolveProxyUrl("https://relay.example/proxy", "")).toBe("")
+        expect(resolveProxyUrl("https://relay.example/proxy", "blob:https://x/1")).toBe(
+            "blob:https://x/1",
+        )
+        expect(resolveProxyUrl("https://relay.example/proxy", "data:video/mp2t;base64,AA")).toBe(
+            "data:video/mp2t;base64,AA",
+        )
+        expect(resolveProxyUrl("https://relay.example/proxy", "/relative/stream.ts")).toBe(
+            "/relative/stream.ts",
+        )
+    })
+
+    it("resolveProxyUrl appends url param to base proxies and preserves query tokens", () => {
+        expect(resolveProxyUrl("https://relay.example", target)).toBe(
+            "https://relay.example/?url=https%3A%2F%2Fpanel.example%2Flive%2Fu%2Fp%2F1.ts",
+        )
+        expect(resolveProxyUrl("https://relay.example/proxy?token=abc", target)).toBe(
+            "https://relay.example/proxy?token=abc&url=https%3A%2F%2Fpanel.example%2Flive%2Fu%2Fp%2F1.ts",
+        )
+    })
+
+    it("resolveProxyUrl expands {url} templates and adds raw=1 without clobbering raw", () => {
+        const encoded = encodeURIComponent(target)
+        expect(resolveProxyUrl("https://mediaflow.example/proxy/{url}", target)).toBe(
+            `https://mediaflow.example/proxy/${encoded}`,
+        )
+        expect(resolveProxyUrl("https://relay.example/proxy", target, { raw: true })).toBe(
+            "https://relay.example/proxy?url=https%3A%2F%2Fpanel.example%2Flive%2Fu%2Fp%2F1.ts&raw=1",
+        )
+        expect(resolveProxyUrl("https://relay.example/proxy?raw=0", target, { raw: true })).toBe(
+            "https://relay.example/proxy?raw=0&url=https%3A%2F%2Fpanel.example%2Flive%2Fu%2Fp%2F1.ts",
+        )
+    })
+
+    it("resolveProxyUrl prevents double proxying", () => {
+        const baseProxy = "https://relay.example/proxy"
+        const proxied = resolveProxyUrl(baseProxy, target)
+        expect(isProxiedUrl(proxied, baseProxy)).toBe(true)
+        expect(resolveProxyUrl(baseProxy, proxied)).toBe(proxied)
+        expect(resolveProxyUrl(baseProxy, proxied, { raw: true })).toBe(proxied)
+
+        const mediaflow = "https://mediaflow.example/proxy/{url}"
+        const proxiedTemplate = resolveProxyUrl(mediaflow, target)
+        expect(isProxiedUrl(proxiedTemplate, mediaflow)).toBe(true)
+        expect(resolveProxyUrl(mediaflow, proxiedTemplate)).toBe(proxiedTemplate)
+
+        const queryTemplate = "https://mediaflow.example/stream?token=abc&url={url}"
+        const proxiedQuery = resolveProxyUrl(queryTemplate, target)
+        expect(isProxiedUrl(proxiedQuery, queryTemplate)).toBe(true)
+        expect(resolveProxyUrl(queryTemplate, proxiedQuery)).toBe(proxiedQuery)
     })
 })
 
@@ -349,6 +481,90 @@ describe("normalizeSourceDraft", () => {
                 endpoint: "//evil.example/portal.php",
             }),
         ).toThrow("Stalker endpoint must start with http:// or https://")
+    })
+
+    it("preserves valid proxyUrl across source kinds and omits empty values", () => {
+        const proxyUrl = "https://relay.example/proxy?token=abc"
+        expect(
+            normalizeSourceDraft({
+                kind: "m3u",
+                url: "https://panel.example/list.m3u",
+                proxyUrl: `  ${proxyUrl}  `,
+            }),
+        ).toEqual({
+            kind: "m3u",
+            source: "url",
+            name: "panel.example",
+            url: "https://panel.example/list.m3u",
+            proxyUrl,
+        })
+        expect(
+            normalizeSourceDraft({
+                kind: "xtream",
+                origin: "https://panel.example",
+                user: "u",
+                pass: "p",
+                proxyUrl: "https://relay.example/proxy/{url}",
+            }),
+        ).toEqual({
+            kind: "xtream",
+            source: "creds",
+            origin: "https://panel.example",
+            user: "u",
+            pass: "p",
+            name: "panel.example",
+            proxyUrl: "https://relay.example/proxy/{url}",
+        })
+        expect(
+            normalizeSourceDraft({
+                kind: "stalker",
+                origin: "https://portal.example",
+                mac: "AA:BB:CC:DD:EE:FF",
+                proxyUrl,
+            }),
+        ).toEqual({
+            kind: "stalker",
+            source: "mac",
+            origin: "https://portal.example",
+            mac: "AA:BB:CC:DD:EE:FF",
+            name: "portal.example",
+            proxyUrl,
+        })
+        expect(
+            normalizeSourceDraft({
+                kind: "m3u",
+                url: "https://panel.example/list.m3u",
+                proxyUrl: "   ",
+            }),
+        ).toEqual({
+            kind: "m3u",
+            source: "url",
+            name: "panel.example",
+            url: "https://panel.example/list.m3u",
+        })
+    })
+
+    it("rejects invalid proxyUrl values", () => {
+        for (const proxyUrl of [
+            "ftp://relay.example",
+            "https://user:pass@relay.example",
+            "https://relay.example\n/proxy",
+        ]) {
+            expect(() =>
+                normalizeSourceDraft({
+                    kind: "m3u",
+                    url: "https://panel.example/list.m3u",
+                    proxyUrl,
+                }),
+            ).toThrow("Proxy URL must start with http:// or https://")
+        }
+        expect(() =>
+            normalizeSourceDraft({
+                kind: "m3u",
+                url: "https://panel.example/list.m3u",
+                proxyUrl: 42,
+            }),
+        ).toThrow('Source field "proxyUrl" must be a string')
     })
 
     it("rejects invalid drafts with descriptive errors", () => {

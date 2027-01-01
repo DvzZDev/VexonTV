@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { resolveProxyUrl } from "@vexontv/shared"
 import sampleM3u from "../../test/sample.m3u?raw"
 import type { Channel, Source } from "../types/domain"
 import api, {
@@ -391,6 +392,115 @@ describe("loaders", () => {
             url: "http://x/list.m3u",
         })
         expect(fromUrl.map((c) => c.name)).toEqual(["B"])
+    })
+
+    it("loads M3U playlists through the configured proxy with raw=1", async () => {
+        const proxy = "https://relay.example/proxy"
+        const fetchMock = vi.fn(() => Promise.resolve(textResponse("#EXTINF:-1,B\nhttp://x/b")))
+        vi.stubGlobal("fetch", fetchMock)
+
+        const channels = await load({
+            id: "2",
+            kind: "m3u",
+            source: "url",
+            url: "http://x/list.m3u",
+            proxyUrl: proxy,
+        })
+
+        expect(channels.map((c) => c.name)).toEqual(["B"])
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        const expected = resolveProxyUrl(proxy, "http://x/list.m3u", { raw: true })
+        expect(expected).toContain("raw=1")
+        const calledUrl = (fetchMock.mock.calls[0] as unknown[] | undefined)?.[0]
+        expect(calledUrl).toBe(expected)
+    })
+
+    it("loadXtream proxies API calls while keeping channel URLs raw", async () => {
+        const proxy = "https://relay.example/proxy"
+        const fetchMock = vi.fn((url: string) => {
+            if (url.includes("get_live_categories")) {
+                return Promise.resolve(
+                    jsonResponse([{ category_id: "1", category_name: "Deportes" }]),
+                )
+            }
+            return Promise.resolve(
+                jsonResponse([
+                    { stream_id: 7, name: "DAZN", category_id: "1", stream_icon: "http://i" },
+                ]),
+            )
+        })
+        vi.stubGlobal("fetch", fetchMock)
+
+        const channels = await loadXtream(
+            { origin: "http://panel.example", user: "u s", pass: "p" },
+            undefined,
+            proxy,
+        )
+
+        expect(channels[0]?.url).toBe("http://panel.example/live/u%20s/p/7.ts")
+        expect(fetchMock).toHaveBeenCalledTimes(2)
+        const base = "http://panel.example/player_api.php?username=u%20s&password=p"
+        expect(fetchMock.mock.calls[0][0]).toBe(
+            resolveProxyUrl(proxy, `${base}&action=get_live_categories`, { raw: true }),
+        )
+        expect(fetchMock.mock.calls[1][0]).toBe(
+            resolveProxyUrl(proxy, `${base}&action=get_live_streams`, { raw: true }),
+        )
+    })
+
+    it("loadNowPlaying parses the raw stream URL and proxies player_api.php", async () => {
+        const proxy = "https://relay.example/proxy"
+        const fetchMock = vi.fn(() => Promise.resolve(jsonResponse({ epg_listings: [] })))
+        vi.stubGlobal("fetch", fetchMock)
+
+        await loadNowPlaying("http://panel.example/live/u/p/1.ts", proxy)
+
+        const apiUrl =
+            "http://panel.example/player_api.php?username=u&password=p" +
+            "&action=get_short_epg&stream_id=1&limit=3"
+        expect(fetchMock).toHaveBeenCalledWith(
+            resolveProxyUrl(proxy, apiUrl, { raw: true }),
+            undefined,
+        )
+    })
+
+    it("loadStalker keeps raw Referer and endpoint while proxying requests", async () => {
+        const proxy = "https://relay.example/proxy"
+        const fetchMock = vi.fn((_url: string, _init?: RequestInit) => {
+            if (_url.includes("handshake")) {
+                return Promise.resolve(jsonResponse({ js: { token: "tok" } }))
+            }
+            if (_url.includes("profile")) return Promise.resolve(jsonResponse({ js: {} }))
+            if (_url.includes("channels")) {
+                return Promise.resolve(
+                    jsonResponse({
+                        js: { data: [{ id: 5, name: "Canal", tv_genre_id: 2, cmd: "ffmpeg x" }] },
+                    }),
+                )
+            }
+            return Promise.resolve(jsonResponse({ js: [] }))
+        })
+        vi.stubGlobal("fetch", fetchMock)
+
+        const list: Source = {
+            id: "1",
+            kind: "stalker",
+            source: "mac",
+            origin: "http://portal.example",
+            mac: "AA:BB:CC:DD:EE:FF",
+            proxyUrl: proxy,
+        }
+        const channels = await loadStalker(list)
+
+        expect(channels).toHaveLength(1)
+        expect(list.endpoint).toBe("http://portal.example/portal.php")
+        const rawHandshake =
+            "http://portal.example/portal.php?type=stb&mac=AA%3ABB%3ACC%3ADD%3AEE%3AFF" +
+            "&token=&action=handshake&prehash=0"
+        expect(fetchMock.mock.calls[0][0]).toBe(resolveProxyUrl(proxy, rawHandshake, { raw: true }))
+        const init = fetchMock.mock.calls[0][1] as RequestInit
+        const headers = init.headers as Record<string, string>
+        expect(headers.Referer).toBe("http://portal.example/c/")
     })
 
     it("times out a stalled M3U stream body read", async () => {

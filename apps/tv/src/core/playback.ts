@@ -1,9 +1,10 @@
 import { computed, signal } from "@preact/signals"
+import { resolveProxyUrl } from "@vexontv/shared"
 import type { Channel, PlayerRect, Program } from "../types/domain"
 import { api } from "./api"
 import { ensureEpgLoaded, getCachedEpg, getNowAndNext } from "./epg"
 import { closeModalFocus, openModalFocus } from "./focus"
-import { channelKey, recordRecent, syncDisplayMethod } from "./library"
+import { channelKey, effectiveProxyUrl, recordRecent, syncDisplayMethod } from "./library"
 import { player } from "./player"
 import { activeRoute } from "./routes"
 import { channelsBySource, sources } from "./sources"
@@ -113,25 +114,32 @@ export function loadChannelEpg(
     const url = resolvedUrl || channel.url
     const source = sources.value.find((s) => s.id === sourceId)
     const epgUrl = source?.epgUrl
+    const proxy = effectiveProxyUrl(source)
 
     if (url) {
         return api
-            .loadNowPlaying(url)
+            .loadNowPlaying(url, proxy)
             .then((list) => {
                 if (list !== null) return list
                 if (!epgUrl) return []
-                const cached = getCachedEpg(epgUrl)
-                if (cached) return getNowAndNext(channel, epgUrl)
-                return ensureEpgLoaded(epgUrl).then(() => getNowAndNext(channel, epgUrl))
+                const cached = getCachedEpg(epgUrl, proxy)
+                if (cached) return getNowAndNext(channel, epgUrl, undefined, proxy)
+                return ensureEpgLoaded(epgUrl, proxy).then(() =>
+                    getNowAndNext(channel, epgUrl, undefined, proxy),
+                )
             })
             .catch(() => {
-                return epgUrl ? getNowAndNext(channel, epgUrl) : []
+                return epgUrl ? getNowAndNext(channel, epgUrl, undefined, proxy) : []
             })
     }
 
     if (!epgUrl) return Promise.resolve([])
-    if (getCachedEpg(epgUrl)) return Promise.resolve(getNowAndNext(channel, epgUrl))
-    return ensureEpgLoaded(epgUrl).then(() => getNowAndNext(channel, epgUrl))
+    if (getCachedEpg(epgUrl, proxy)) {
+        return Promise.resolve(getNowAndNext(channel, epgUrl, undefined, proxy))
+    }
+    return ensureEpgLoaded(epgUrl, proxy).then(() =>
+        getNowAndNext(channel, epgUrl, undefined, proxy),
+    )
 }
 
 export function setPreview(sourceId: string, channel: Channel, queue?: PlayableItem[]): void {
@@ -224,6 +232,8 @@ function startStream(item: PlayableItem, token: number, previewRect?: PlayerRect
             if (token !== streamToken) return
             if (!url) throw new Error("No stream address available")
             activeResolvedUrl = url
+            const proxy = effectiveProxyUrl(source)
+            const streamUrl = resolveProxyUrl(proxy, url)
             syncDisplayMethod()
             const isPreview = previewRect !== undefined && playingItem.value === null
             if (import.meta.env.DEV && import.meta.env.MODE !== "test" && !player.hardware()) {
@@ -234,24 +244,29 @@ function startStream(item: PlayableItem, token: number, previewRect?: PlayerRect
                         .then((mod) => {
                             if (token !== streamToken) return
                             stopDevRef = mod.stopDevEngine
-                            mod.playWithDevEngine(url, videoEl, {
-                                onStart: () => {
-                                    if (token !== streamToken) return
-                                    handlePlayStarted()
+                            mod.playWithDevEngine(
+                                streamUrl,
+                                videoEl,
+                                {
+                                    onStart: () => {
+                                        if (token !== streamToken) return
+                                        handlePlayStarted()
+                                    },
+                                    onError: (msg) => {
+                                        if (token !== streamToken) return
+                                        handlePlayError(msg)
+                                    },
+                                    onEnd: () => {
+                                        if (token !== streamToken) return
+                                        handlePlayEnded()
+                                    },
+                                    onEngine: (label) => {
+                                        if (token !== streamToken) return
+                                        activeEngineLabel.value = label
+                                    },
                                 },
-                                onError: (msg) => {
-                                    if (token !== streamToken) return
-                                    handlePlayError(msg)
-                                },
-                                onEnd: () => {
-                                    if (token !== streamToken) return
-                                    handlePlayEnded()
-                                },
-                                onEngine: (label) => {
-                                    if (token !== streamToken) return
-                                    activeEngineLabel.value = label
-                                },
-                            })
+                                { originalUrl: url, skipDevProxy: Boolean(proxy) },
+                            )
                         })
                         .catch((error: unknown) => {
                             if (token !== streamToken) return
@@ -260,13 +275,13 @@ function startStream(item: PlayableItem, token: number, previewRect?: PlayerRect
                         })
                 } else {
                     activeEngineLabel.value = null
-                    if (isPreview && previewRect) player.play(url, previewRect)
-                    else player.play(url)
+                    if (isPreview && previewRect) player.play(streamUrl, previewRect)
+                    else player.play(streamUrl)
                 }
             } else {
                 activeEngineLabel.value = null
-                if (isPreview && previewRect) player.play(url, previewRect)
-                else player.play(url)
+                if (isPreview && previewRect) player.play(streamUrl, previewRect)
+                else player.play(streamUrl)
             }
             if (playingItem.value !== null) {
                 startPlayingEpg(item, url)

@@ -10,6 +10,7 @@ import {
 import type { Channel, LoadProgress, Source, SourceKind } from "../types/domain"
 import { api, hostOf } from "./api"
 import { ensureEpgLoaded } from "./epg"
+import { effectiveProxyUrl } from "./library"
 import { hasStorageKey, LEGACY_STORAGE_KEYS, readStorage, writeStorage } from "./tizen"
 
 export const SOURCES_KEY = "vexon.sources"
@@ -27,6 +28,7 @@ const CONNECTION_FIELDS = [
     "mac",
     "endpoint",
     "token",
+    "proxyUrl",
 ] as const
 const OPTIONAL_CONNECTION_FIELDS: ReadonlySet<string> = new Set(["endpoint", "token"])
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"])
@@ -207,7 +209,7 @@ export function refreshSource(id: string): Promise<Channel[]> {
                     saveSources()
                 }
                 const epgUrl = candidate.epgUrl ?? source.epgUrl
-                if (epgUrl) void ensureEpgLoaded(epgUrl)
+                if (epgUrl) void ensureEpgLoaded(epgUrl, effectiveProxyUrl(candidate))
                 channelsBySource.value = { ...channelsBySource.value, [id]: channels }
                 sourceStatus.value = {
                     ...sourceStatus.value,
@@ -243,7 +245,7 @@ export async function testAndSaveSource(
     if (candidate.endpoint !== undefined) savedDraft.endpoint = candidate.endpoint
     if (candidate.epgUrl !== undefined) savedDraft.epgUrl = candidate.epgUrl
     const epgUrl = candidate.epgUrl ?? draft.epgUrl
-    if (epgUrl) void ensureEpgLoaded(epgUrl)
+    if (epgUrl) void ensureEpgLoaded(epgUrl, effectiveProxyUrl(candidate))
     return addSource(savedDraft, channels)
 }
 
@@ -294,6 +296,7 @@ function sourceFromItem(item: SyncSourceItem): Source {
     if (item.mac !== undefined) source.mac = item.mac
     if (item.token !== undefined) source.token = item.token
     if (item.endpoint !== undefined) source.endpoint = item.endpoint
+    if (item.proxyUrl !== undefined) source.proxyUrl = item.proxyUrl
     return source
 }
 
@@ -423,6 +426,7 @@ function snapshotItem(source: Source): SyncSourceItem {
     if (source.mac !== undefined) item.mac = source.mac
     if (source.token !== undefined) item.token = source.token
     if (source.endpoint !== undefined) item.endpoint = source.endpoint
+    if (source.proxyUrl !== undefined) item.proxyUrl = source.proxyUrl
     if (omitText) item.textOmitted = true
     const count = sourceStatus.value[source.id]?.count ?? channelsBySource.value[source.id]?.length
     if (count !== undefined) item.channelCount = count

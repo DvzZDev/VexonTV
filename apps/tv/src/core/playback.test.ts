@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { resolveProxyUrl } from "@vexontv/shared"
 import { api } from "./api"
-import { resetLibraryState } from "./library"
+import { resetLibraryState, setProxyUrl } from "./library"
 import {
     exitPlayer,
     handlePlayEnded,
@@ -88,6 +89,42 @@ describe("playback", () => {
         expect(playingItem.value).toBeNull()
         expect(document.body.classList.contains("playing")).toBe(false)
         expect(player.stop).toHaveBeenCalledTimes(1)
+    })
+
+    it("keeps the raw URL for EPG while playing through the global proxy", async () => {
+        const proxy = "https://relay.example/proxy"
+        setProxyUrl(proxy)
+        playChannel("s1", ch1)
+        await Promise.resolve()
+
+        expect(api.loadNowPlaying).toHaveBeenCalledWith("http://tv.test/1.ts", proxy)
+        expect(player.play).toHaveBeenCalledWith(resolveProxyUrl(proxy, "http://tv.test/1.ts"))
+        expect(player.play).toHaveBeenLastCalledWith(
+            "https://relay.example/proxy?url=http%3A%2F%2Ftv.test%2F1.ts",
+        )
+    })
+
+    it("lets the per-source proxy override the global proxy", async () => {
+        setProxyUrl("https://global-relay.example/proxy")
+        sources.value = [
+            {
+                id: "s1",
+                name: "Main",
+                kind: "m3u",
+                source: "url",
+                proxyUrl: "https://source-relay.example/proxy",
+            },
+        ]
+        playChannel("s1", ch1)
+        await Promise.resolve()
+
+        expect(api.loadNowPlaying).toHaveBeenCalledWith(
+            "http://tv.test/1.ts",
+            "https://source-relay.example/proxy",
+        )
+        expect(player.play).toHaveBeenCalledWith(
+            resolveProxyUrl("https://source-relay.example/proxy", "http://tv.test/1.ts"),
+        )
     })
 
     it("resolves stalker streams before starting playback", async () => {

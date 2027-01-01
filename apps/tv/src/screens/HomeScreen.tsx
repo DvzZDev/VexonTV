@@ -25,9 +25,11 @@ import {
 } from "../core/focus"
 import {
     channelKey,
+    effectiveProxyUrl,
     favorites,
     isFavorite,
     lastPlayed,
+    proxyUrl,
     recents,
     toggleFavorite,
     type ChannelEntry,
@@ -537,9 +539,9 @@ export function HomeScreen() {
     // Ensure XMLTV guides declared by loaded sources are fetched when landing on Home.
     useEffect(() => {
         for (const src of sourceList) {
-            if (src.epgUrl) void ensureEpgLoaded(src.epgUrl)
+            if (src.epgUrl) void ensureEpgLoaded(src.epgUrl, effectiveProxyUrl(src))
         }
-    }, [sourceList])
+    }, [sourceList, proxyUrl.value])
 
     // Load EPG for the active hero channel (supports Xtream get_short_epg and M3U XMLTV).
     useEffect(() => {
@@ -549,7 +551,12 @@ export function HomeScreen() {
         }
         const source = sourceList.find((src) => src.id === spotlightEntry.sourceId)
         if (source?.epgUrl) {
-            const xmltvPrograms = getNowAndNext(spotlightEntry.channel, source.epgUrl)
+            const xmltvPrograms = getNowAndNext(
+                spotlightEntry.channel,
+                source.epgUrl,
+                undefined,
+                effectiveProxyUrl(source),
+            )
             if (xmltvPrograms.length > 0) {
                 setSpotlightEpg(xmltvPrograms)
                 return
@@ -566,7 +573,14 @@ export function HomeScreen() {
         return () => {
             cancelled = true
         }
-    }, [spotlightSourceId, spotlightKey, spotlightUrl, currentEpgVersion, sourceList])
+    }, [
+        spotlightSourceId,
+        spotlightKey,
+        spotlightUrl,
+        currentEpgVersion,
+        sourceList,
+        proxyUrl.value,
+    ])
 
     // Lazily fetch current EPG entry for top visible recents and favorites cards.
     const railEpgEntries = useMemo(() => {
@@ -594,7 +608,12 @@ export function HomeScreen() {
             if (!cacheKey) continue
             const source = sourceList.find((src) => src.id === entry.sourceId)
             if (source?.epgUrl) {
-                const xmltv = getNowAndNext(entry.channel, source.epgUrl)
+                const xmltv = getNowAndNext(
+                    entry.channel,
+                    source.epgUrl,
+                    undefined,
+                    effectiveProxyUrl(source),
+                )
                 if (xmltv.length > 0) {
                     updates[cacheKey] = xmltv[0]
                     continue
@@ -623,7 +642,7 @@ export function HomeScreen() {
         return () => {
             cancelled = true
         }
-    }, [railEpgEntries, currentEpgVersion, sourceList])
+    }, [railEpgEntries, currentEpgVersion, sourceList, proxyUrl.value])
 
     function toggleHomeMute(): void {
         const next = !homeMuted

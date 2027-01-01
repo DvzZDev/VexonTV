@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-preact"
 import { AlertCircle, ClipboardPaste, Cpu, Link2, Loader2, Server } from "lucide-preact"
 import { useEffect, useRef, useState } from "preact/hooks"
-import { isValidMac } from "@vexontv/shared"
+import { isValidMac, parseProxyUrl } from "@vexontv/shared"
 import { hostOf, originOf, parseAuto, parsePortal } from "../core/api"
 import {
     closeModalFocus,
@@ -10,7 +10,7 @@ import {
     registerZoneHandler,
     type Direction,
 } from "../core/focus"
-import { addSource, testAndSaveSource } from "../core/sources"
+import { addSource, refreshSource, testAndSaveSource, updateSource } from "../core/sources"
 import { cn } from "../lib/cn"
 import type { LoadProgress, Source } from "../types/domain"
 import { Button } from "./ui/Button"
@@ -32,10 +32,10 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function inputCountFor(tab: AddTab): number {
-    if (tab === "quick") return 2
-    if (tab === "m3u") return 2
-    if (tab === "xtream") return 4
-    return 3
+    if (tab === "quick") return 3
+    if (tab === "m3u") return 3
+    if (tab === "xtream") return 5
+    return 4
 }
 
 function detectionLabel(list: Omit<Source, "id">): string {
@@ -134,13 +134,58 @@ function Field({
     )
 }
 
+function ProxyField({
+    value,
+    onInput,
+    disabled,
+    focused,
+    inputRef,
+    onFocus,
+}: {
+    value: string
+    onInput: (value: string) => void
+    disabled: boolean
+    focused: boolean
+    inputRef: (el: HTMLInputElement | HTMLTextAreaElement | null) => void
+    onFocus: () => void
+}) {
+    const insecure = /^http:\/\//i.test(value.trim())
+    return (
+        <div class="flex flex-col gap-2">
+            <Field
+                label="Proxy / Relay URL"
+                type="url"
+                value={value}
+                onInput={onInput}
+                placeholder="https://relay.example.com/?token=..."
+                disabled={disabled}
+                focused={focused}
+                inputRef={inputRef}
+                onFocus={onFocus}
+            />
+            <p class="text-[13px] text-text-3">
+                Traffic and source credentials pass through this relay. Leave empty to use the
+                global default.
+            </p>
+            {insecure && (
+                <p role="note" class="text-[13px] text-warn">
+                    Plain http:// relays send credentials and stream URLs unencrypted. Use https://
+                    when possible.
+                </p>
+            )}
+        </div>
+    )
+}
+
 export function AddSourceModal({
     open,
     initialTab,
+    initial,
     onClose,
 }: {
     open: boolean
     initialTab?: AddTab
+    initial?: Source | null
     onClose: () => void
 }) {
     const [tab, setTab] = useState<AddTab>(initialTab ?? "quick")
@@ -153,6 +198,7 @@ export function AddSourceModal({
     const [xtreamPass, setXtreamPass] = useState("")
     const [stalkerUrl, setStalkerUrl] = useState("")
     const [stalkerMac, setStalkerMac] = useState("")
+    const [proxyUrlValue, setProxyUrlValue] = useState("")
     const [loading, setLoading] = useState(false)
     const [progress, setProgress] = useState<LoadProgress | null>(null)
     const [error, setError] = useState<string | null>(null)
@@ -169,7 +215,6 @@ export function AddSourceModal({
     useEffect(() => {
         if (!open) return
         openModalFocus()
-        setTab(initialTab ?? "quick")
         setError(null)
         setCanSaveUntested(false)
         setProgress(null)
@@ -177,11 +222,35 @@ export function AddSourceModal({
         setFocusArea("tabs")
         setFocusInput(0)
         setFooterFocus("cancel")
+        if (initial) {
+            const isInlineM3u = initial.kind === "m3u" && initial.source === "text"
+            setTab(isInlineM3u ? "quick" : initial.kind)
+            setName(initial.name ?? "")
+            setQuickText(isInlineM3u ? (initial.text ?? "") : "")
+            setM3uUrl(initial.url ?? "")
+            setXtreamUrl(initial.origin ?? initial.url ?? "")
+            setXtreamUser(initial.user ?? "")
+            setXtreamPass(initial.pass ?? "")
+            setStalkerUrl(initial.url ?? initial.origin ?? "")
+            setStalkerMac(initial.mac ?? "")
+            setProxyUrlValue(initial.proxyUrl ?? "")
+        } else {
+            setTab(initialTab ?? "quick")
+            setName("")
+            setQuickText("")
+            setM3uUrl("")
+            setXtreamUrl("")
+            setXtreamUser("")
+            setXtreamPass("")
+            setStalkerUrl("")
+            setStalkerMac("")
+            setProxyUrlValue("")
+        }
         return () => {
             if (modalOpen.value) closeModalFocus()
         }
         // Reset modal state only when open transitions to true.
-    }, [open])
+    }, [open, initial, initialTab])
 
     useEffect(() => {
         if (!open) return
@@ -227,11 +296,19 @@ export function AddSourceModal({
 
     function buildDraft(): Omit<Source, "id"> | { error: string } {
         const trimmedName = name.trim()
+        const rawProxy = proxyUrlValue.trim()
+        let proxy: string | undefined
+        if (rawProxy) {
+            const parsed = parseProxyUrl(rawProxy)
+            if (!parsed) return { error: "Proxy URL must start with http:// or https://" }
+            proxy = parsed
+        }
+        const proxyField: { proxyUrl?: string } = proxy ? { proxyUrl: proxy } : {}
 
         if (tab === "quick") {
             const result = parseAuto(quickText, trimmedName || undefined)
             if ("error" in result) return { error: result.error }
-            return result.list
+            return { ...result.list, ...proxyField }
         }
 
         if (tab === "m3u") {
@@ -242,6 +319,7 @@ export function AddSourceModal({
                 source: "url",
                 url,
                 name: trimmedName || hostOf(url),
+                ...proxyField,
             }
         }
 
@@ -257,6 +335,7 @@ export function AddSourceModal({
                 user: portal.user,
                 pass: portal.pass,
                 name: trimmedName || hostOf(portal.origin),
+                ...proxyField,
             }
         }
 
@@ -272,6 +351,7 @@ export function AddSourceModal({
                 origin,
                 mac,
                 name: trimmedName || hostOf(origin),
+                ...proxyField,
             }
         }
 
@@ -284,6 +364,24 @@ export function AddSourceModal({
         if ("error" in result) {
             setError(result.error)
             setCanSaveUntested(false)
+            return
+        }
+        if (initial) {
+            const connectionChanged =
+                initial.kind !== result.kind ||
+                initial.source !== result.source ||
+                initial.url !== result.url ||
+                initial.origin !== result.origin ||
+                initial.user !== result.user ||
+                initial.pass !== result.pass ||
+                initial.mac !== result.mac ||
+                initial.proxyUrl !== result.proxyUrl
+            updateSource(initial.id, { ...result, proxyUrl: result.proxyUrl })
+            if (connectionChanged) {
+                void refreshSource(initial.id).catch(() => undefined)
+            }
+            setLoading(false)
+            closeModal()
             return
         }
         const attempt = attemptRef.current + 1
@@ -332,6 +430,20 @@ export function AddSourceModal({
         setFocusArea("inputs")
         setFocusInput(index)
     }
+
+    const renderProxyField = (index: number) => (
+        <ProxyField
+            value={proxyUrlValue}
+            onInput={(value) => {
+                setProxyUrlValue(value)
+                setError(null)
+            }}
+            disabled={loading}
+            focused={focusArea === "inputs" && focusInput === index}
+            inputRef={refFor(index)}
+            onFocus={focusFor(index)}
+        />
+    )
 
     handlerRef.current = (dir: Direction): boolean => {
         if (dir === "back") {
@@ -419,7 +531,7 @@ export function AddSourceModal({
             class="tv-scrim-in fixed inset-0 z-50 flex items-center justify-center bg-[#020408]/88 p-8"
             role="dialog"
             aria-modal="true"
-            aria-label="Add Source"
+            aria-label={initial ? "Edit Source" : "Add Source"}
             onClick={(event) => {
                 if (event.target === event.currentTarget) closeModal()
             }}
@@ -427,10 +539,12 @@ export function AddSourceModal({
             <div class="tv-modal-in w-full max-w-[860px] rounded-2xl bg-modal px-10 py-9 shadow-[0_32px_90px_rgba(0,0,0,0.82)]">
                 <div>
                     <h2 class="font-display text-[32px] font-semibold tracking-[-0.025em] text-text leading-tight">
-                        Add Source
+                        {initial ? "Edit Source" : "Add Source"}
                     </h2>
                     <p class="mt-2 text-[16px] text-text-2">
-                        Paste a playlist or credentials to auto-detect, or pick a connection mode.
+                        {initial
+                            ? "Update this source's connection details or relay, then save changes."
+                            : "Paste a playlist or credentials to auto-detect, or pick a connection mode."}
                     </p>
                 </div>
 
@@ -523,6 +637,7 @@ export function AddSourceModal({
                                     </span>
                                 )}
                             </div>
+                            {renderProxyField(2)}
                         </div>
                     )}
 
@@ -552,6 +667,7 @@ export function AddSourceModal({
                             <p class="text-[13px] text-text-3">
                                 Works with M3U, M3U8 and Xtream-compatible playlist links.
                             </p>
+                            {renderProxyField(2)}
                         </div>
                     )}
 
@@ -601,6 +717,7 @@ export function AddSourceModal({
                                     onFocus={focusFor(3)}
                                 />
                             </div>
+                            {renderProxyField(4)}
                         </div>
                     )}
 
@@ -640,6 +757,7 @@ export function AddSourceModal({
                             <p class="text-[13px] text-text-3">
                                 Use the same MAC address your provider has authorised.
                             </p>
+                            {renderProxyField(3)}
                         </div>
                     )}
                 </div>
@@ -701,7 +819,7 @@ export function AddSourceModal({
                         onClick={() => void handleSubmit()}
                     >
                         {loading && <Loader2 size={18} class="animate-spin" />}
-                        Test & Save
+                        {initial ? "Save Changes" : "Test & Save"}
                     </Button>
                 </div>
             </div>

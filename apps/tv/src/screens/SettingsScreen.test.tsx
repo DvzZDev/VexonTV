@@ -1,7 +1,14 @@
 import { cleanup, fireEvent, render } from "@testing-library/preact"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { contentFocus, focusZone } from "../core/focus"
-import { AUTOPLAY_LAST_KEY, autoplayLast, displayMethod, resetLibraryState } from "../core/library"
+import {
+    AUTOPLAY_LAST_KEY,
+    autoplayLast,
+    displayMethod,
+    proxyUrl,
+    resetLibraryState,
+    setProxyUrl,
+} from "../core/library"
 import { activeRoute } from "../core/routes"
 import { sources } from "../core/sources"
 import { APP_VERSION } from "../core/updates"
@@ -20,6 +27,7 @@ describe("SettingsScreen", () => {
         localStorage.clear()
         delete document.body.dataset.theme
         resetLibraryState()
+        setProxyUrl("")
         themeId.value = "midnight"
         backdropEnabled.value = true
         contentFocus.value = {}
@@ -105,5 +113,47 @@ describe("SettingsScreen", () => {
         fireEvent.click(fill)
         expect(displayMethod.value).toBe("PLAYER_DISPLAY_MODE_CROPPED_FULL_SCREEN")
         expect(fill.getAttribute("aria-pressed")).toBe("true")
+    })
+
+    it("saves a valid global proxy URL", () => {
+        const { getByLabelText, getByRole, getByText } = render(<SettingsScreen />)
+        const relay = "https://relay.example.com/proxy?token=abc"
+
+        fireEvent.input(getByLabelText("Proxy / Relay URL"), {
+            target: { value: relay },
+        })
+        fireEvent.click(getByRole("button", { name: "Save" }))
+
+        expect(proxyUrl.value).toBe(relay)
+        expect(getByText("Proxy saved.")).toBeTruthy()
+    })
+
+    it("rejects an invalid global proxy URL", () => {
+        const { getByLabelText, getByRole } = render(<SettingsScreen />)
+
+        fireEvent.input(getByLabelText("Proxy / Relay URL"), {
+            target: { value: "ftp://relay.example.com" },
+        })
+        fireEvent.click(getByRole("button", { name: "Save" }))
+
+        expect(proxyUrl.value).toBe("")
+        expect(getByRole("alert").textContent).toContain(
+            "Proxy URL must start with http:// or https://",
+        )
+    })
+
+    it("clears the global proxy URL", () => {
+        const relay = "https://relay.example.com/proxy"
+        setProxyUrl(relay)
+        const { getByLabelText, getByRole, getByText } = render(<SettingsScreen />)
+        const input = getByLabelText("Proxy / Relay URL") as HTMLInputElement
+
+        expect(input.value).toBe(relay)
+
+        fireEvent.click(getByRole("button", { name: "Clear" }))
+
+        expect(proxyUrl.value).toBe("")
+        expect(input.value).toBe("")
+        expect(getByText("Proxy cleared.")).toBeTruthy()
     })
 })

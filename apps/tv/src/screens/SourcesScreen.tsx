@@ -53,7 +53,7 @@ function normalizePos(pos: ContentFocusPos, count: number): ContentFocusPos {
         return {
             section: "rows",
             index: clamp(pos.index, 0, count - 1),
-            subIndex: clamp(pos.subIndex ?? 0, 0, 2),
+            subIndex: clamp(pos.subIndex ?? 0, 0, 3),
         }
     }
     return { section: "rows", index: 0, subIndex: 0 }
@@ -72,9 +72,11 @@ function sourceEndpoint(source: Source): string {
 export function SourcesScreen({
     onOpenAdd,
     onOpenPhoneSync,
+    onEditSource,
 }: {
     onOpenAdd: () => void
     onOpenPhoneSync: () => void
+    onEditSource?: (source: Source) => void
 }) {
     const count = sources.value.length
     const [pos, setPos] = useState<ContentFocusPos>(() =>
@@ -157,10 +159,16 @@ export function SourcesScreen({
         setFocus({ section: "rows", index: rowIndex, subIndex: 0 })
     }
 
+    function handleEdit(source: Source, rowIndex: number): void {
+        onEditSource?.(source)
+        setConfirmDeleteId(null)
+        setFocus({ section: "rows", index: rowIndex, subIndex: 1 })
+    }
+
     function handleRefresh(source: Source, rowIndex: number): void {
         void refreshSource(source.id).catch(() => undefined)
         setConfirmDeleteId(null)
-        setFocus({ section: "rows", index: rowIndex, subIndex: 1 })
+        setFocus({ section: "rows", index: rowIndex, subIndex: 2 })
     }
 
     function requestDelete(rowIndex: number): void {
@@ -172,7 +180,7 @@ export function SourcesScreen({
 
     function cancelDelete(rowIndex: number): void {
         setConfirmDeleteId(null)
-        setFocus({ section: "rows", index: rowIndex, subIndex: 0 })
+        setFocus({ section: "rows", index: rowIndex, subIndex: 3 })
     }
 
     function confirmDelete(id: string, rowIndex: number): void {
@@ -255,7 +263,7 @@ export function SourcesScreen({
         const source = sources.value[currentPos.index]
         if (!source) return false
         const confirming = confirmDeleteId === source.id
-        const maxSub = confirming ? 1 : 2
+        const maxSub = confirming ? 1 : 3
 
         if (dir === "up" || dir === "down") {
             if (dir === "up" && currentPos.index === 0) {
@@ -272,7 +280,7 @@ export function SourcesScreen({
             setFocus({
                 section: "rows",
                 index: nextIndex,
-                subIndex: clamp(currentPos.subIndex ?? 0, 0, keepConfirm ? 1 : 2),
+                subIndex: clamp(currentPos.subIndex ?? 0, 0, keepConfirm ? 1 : 3),
             })
             return true
         }
@@ -308,7 +316,8 @@ export function SourcesScreen({
                 return true
             }
             if (sub === 0) handleUse(source, currentPos.index)
-            else if (sub === 1) handleRefresh(source, currentPos.index)
+            else if (sub === 1) handleEdit(source, currentPos.index)
+            else if (sub === 2) handleRefresh(source, currentPos.index)
             else requestDelete(currentPos.index)
             return true
         }
@@ -585,6 +594,13 @@ export function SourcesScreen({
                                             <Button
                                                 variant="ghost"
                                                 focused={actionFocused(1)}
+                                                onClick={() => handleEdit(source, rowIndex)}
+                                            >
+                                                Edit
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                focused={actionFocused(2)}
                                                 disabled={loading}
                                                 onClick={() => handleRefresh(source, rowIndex)}
                                             >
@@ -596,7 +612,7 @@ export function SourcesScreen({
                                             <Button
                                                 variant="ghost"
                                                 class="ml-auto"
-                                                focused={actionFocused(2)}
+                                                focused={actionFocused(3)}
                                                 onClick={() => requestDelete(rowIndex)}
                                             >
                                                 Remove

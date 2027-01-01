@@ -14,6 +14,7 @@ export interface Source {
     token?: string
     endpoint?: string
     epgUrl?: string
+    proxyUrl?: string
 }
 
 export type SourceDraft = Omit<Source, "id">
@@ -91,6 +92,78 @@ export function parseHttpUrl(raw?: string): URL | null {
     if (parsed.username !== "" || parsed.password !== "") return null
     if (!parsed.hostname) return null
     return parsed
+}
+
+export function parseProxyUrl(raw?: string): string | null {
+    if (typeof raw !== "string") return null
+    const trimmed = raw.trim()
+    if (!trimmed) return null
+    if (trimmed.includes("\\")) return null
+    if (hasControlChar(trimmed)) return null
+    if (trimmed.includes("{url}")) {
+        const substituted = trimmed.replaceAll("{url}", "https://example.com/")
+        return parseHttpUrl(substituted) ? trimmed : null
+    }
+    return parseHttpUrl(trimmed) ? trimmed : null
+}
+
+export function isProxiedUrl(targetUrl: string, proxyUrl?: string | null): boolean {
+    const proxy = parseProxyUrl(proxyUrl ?? undefined)
+    if (!proxy) return false
+    const target = parseHttpUrl(targetUrl)
+    if (!target) return false
+    try {
+        const placeholderIndex = proxy.indexOf("{url}")
+        if (placeholderIndex >= 0) {
+            const ref = new URL(proxy.replaceAll("{url}", "https://example.com/"))
+            if (target.origin !== ref.origin) return false
+            const queryIndex = proxy.search(/[?#]/)
+            const placeholderInPath = queryIndex < 0 || placeholderIndex < queryIndex
+            if (!placeholderInPath) return target.pathname === ref.pathname
+            const prefix = new URL(proxy.slice(0, placeholderIndex)).pathname
+            if (!target.pathname.startsWith(prefix) || target.pathname.length <= prefix.length)
+                return false
+            const remainder = safeDecodeURIComponent(target.pathname.slice(prefix.length))
+            return /^https?:\/\//i.test(remainder)
+        }
+        const ref = new URL(proxy)
+        if (target.origin !== ref.origin || target.pathname !== ref.pathname) return false
+        return target.searchParams.has("url")
+    } catch {
+        return false
+    }
+}
+
+export function resolveProxyUrl(
+    proxyUrl: string | undefined | null,
+    targetUrl: string,
+    options?: { raw?: boolean },
+): string {
+    if (!targetUrl || !proxyUrl) return targetUrl
+    if (/^(blob:|data:)/i.test(targetUrl) || !/^https?:\/\//i.test(targetUrl)) return targetUrl
+    const proxy = parseProxyUrl(proxyUrl)
+    if (!proxy) return targetUrl
+    if (isProxiedUrl(targetUrl, proxy)) return targetUrl
+    let output: string
+    try {
+        if (proxy.includes("{url}")) {
+            output = proxy.replace("{url}", encodeURIComponent(targetUrl))
+        } else {
+            const out = new URL(proxy)
+            out.searchParams.set("url", targetUrl)
+            output = out.toString()
+        }
+    } catch {
+        return targetUrl
+    }
+    if (!options?.raw) return output
+    try {
+        const parsed = new URL(output)
+        if (!parsed.searchParams.has("raw")) parsed.searchParams.set("raw", "1")
+        return parsed.toString()
+    } catch {
+        return targetUrl
+    }
 }
 
 export function originOf(url?: string): string | null {
@@ -265,6 +338,11 @@ export function normalizeSourceDraft(input: unknown): SourceDraft {
     const mac = readString(record, "mac")
     const token = readString(record, "token")
     const endpoint = readString(record, "endpoint")
+    const proxyUrl = readString(record, "proxyUrl")
+    const validProxyUrl = proxyUrl ? parseProxyUrl(proxyUrl) : null
+    if (proxyUrl && !validProxyUrl) {
+        throw new Error("Proxy URL must start with http:// or https://")
+    }
 
     if (kind === "m3u") {
         if (!url && !text) throw new Error("M3U source needs a playlist URL or text")
@@ -277,6 +355,7 @@ export function normalizeSourceDraft(input: unknown): SourceDraft {
         }
         if (url) draft.url = url
         if (text) draft.text = text
+        if (validProxyUrl) draft.proxyUrl = validProxyUrl
         return draft
     }
 
@@ -300,6 +379,7 @@ export function normalizeSourceDraft(input: unknown): SourceDraft {
             draft.url = url
         }
         if (token) draft.token = token
+        if (validProxyUrl) draft.proxyUrl = validProxyUrl
         const validEndpoint = validateEndpoint(endpoint, "Xtream")
         if (validEndpoint) draft.endpoint = validEndpoint
         return draft
@@ -322,6 +402,7 @@ export function normalizeSourceDraft(input: unknown): SourceDraft {
             name: name || hostOf(normalizedOrigin),
         }
         if (token) draft.token = token
+        if (validProxyUrl) draft.proxyUrl = validProxyUrl
         const validEndpoint = validateEndpoint(endpoint, "Stalker")
         if (validEndpoint) draft.endpoint = validEndpoint
         return draft

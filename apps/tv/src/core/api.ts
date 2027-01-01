@@ -6,8 +6,10 @@ import {
     parseLiveUrl,
     parsePortal,
     parseXtreamUrl,
+    resolveProxyUrl,
 } from "@vexontv/shared"
 import { devProxyUrl } from "./devPlayer"
+import { effectiveProxyUrl } from "./library"
 
 export { hostOf, originOf, parseAuto, parseLiveUrl, parsePortal, parseXtreamUrl }
 
@@ -258,7 +260,8 @@ function withStreamTimeout<T>(
     })
 }
 
-function fetchPlaylistUrl(rawUrl: string): string {
+function fetchPlaylistUrl(rawUrl: string, proxy?: string): string {
+    if (proxy) return resolveProxyUrl(proxy, rawUrl, { raw: true })
     if (import.meta.env.DEV && import.meta.env.MODE !== "test" && /^https?:\/\//i.test(rawUrl)) {
         return `${devProxyUrl(rawUrl)}&raw=1`
     }
@@ -269,36 +272,38 @@ function loadM3uUrl(
     url: string,
     onProgress?: (p: LoadProgress) => void,
     onEpgUrl?: (epgUrl: string) => void,
+    proxy?: string,
 ): Promise<Channel[]> {
     if (onProgress) onProgress({ label: "Connecting" })
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null
     const init = controller ? { signal: controller.signal } : undefined
-    return withTimeout(fetch(fetchPlaylistUrl(url), init), "The playlist is not responding").then(
-        (res) => {
-            if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return withTimeout(
+        fetch(fetchPlaylistUrl(url, proxy), init),
+        "The playlist is not responding",
+    ).then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
 
-            const canStream = Boolean(
-                res.body &&
-                typeof res.body.getReader === "function" &&
-                typeof TextDecoder !== "undefined",
-            )
-            if (canStream) {
-                return withStreamTimeout(
-                    (onActivity) => readStream(res, onProgress, onActivity, onEpgUrl),
-                    () => controller?.abort(),
-                )
-            }
-
+        const canStream = Boolean(
+            res.body &&
+            typeof res.body.getReader === "function" &&
+            typeof TextDecoder !== "undefined",
+        )
+        if (canStream) {
             return withStreamTimeout(
-                () => res.text(),
+                (onActivity) => readStream(res, onProgress, onActivity, onEpgUrl),
                 () => controller?.abort(),
-            ).then((text) => {
-                const epgUrl = findM3uEpgUrl(text)
-                if (epgUrl && onEpgUrl) onEpgUrl(epgUrl)
-                return parseM3u(text)
-            })
-        },
-    )
+            )
+        }
+
+        return withStreamTimeout(
+            () => res.text(),
+            () => controller?.abort(),
+        ).then((text) => {
+            const epgUrl = findM3uEpgUrl(text)
+            if (epgUrl && onEpgUrl) onEpgUrl(epgUrl)
+            return parseM3u(text)
+        })
+    })
 }
 
 function loadM3uText(
@@ -317,18 +322,21 @@ function loadM3uText(
 export function loadXtream(
     portal: XtreamPortal,
     onProgress?: (p: LoadProgress) => void,
+    proxy?: string,
 ): Promise<Channel[]> {
     const base = `${portal.origin}/player_api.php?username=${enc(portal.user)}&password=${enc(
         portal.pass,
     )}`
+    const categoriesUrl = resolveProxyUrl(proxy, `${base}&action=get_live_categories`, {
+        raw: true,
+    })
+    const streamsUrl = resolveProxyUrl(proxy, `${base}&action=get_live_streams`, { raw: true })
     const groups: Record<string, string> = {}
     let streams: XtreamStream[] | null = null
 
     if (onProgress) onProgress({ label: "Fetching categories" })
     return withTimeout(
-        fetchJson<XtreamCategory[]>(`${base}&action=get_live_categories`).catch(
-            () => [] as XtreamCategory[],
-        ),
+        fetchJson<XtreamCategory[]>(categoriesUrl).catch(() => [] as XtreamCategory[]),
         "The panel is not responding",
     )
         .then((categories: XtreamCategory[]) => {
@@ -336,10 +344,7 @@ export function loadXtream(
                 groups[String(category.category_id)] = category.category_name || ""
             })
             if (onProgress) onProgress({ label: "Downloading" })
-            return withTimeout(
-                fetchJson<XtreamStream[]>(`${base}&action=get_live_streams`),
-                "The panel is not responding",
-            )
+            return withTimeout(fetchJson<XtreamStream[]>(streamsUrl), "The panel is not responding")
         })
         .then((list: XtreamStream[]) => {
             if (!list || !list.length) throw new Error("The playlist has no live channels")
@@ -359,7 +364,7 @@ export function loadXtream(
         })
 }
 
-export function loadNowPlaying(url: string): Promise<Program[] | null> {
+export function loadNowPlaying(url: string, proxy?: string): Promise<Program[] | null> {
     const live = parseLiveUrl(url)
     if (!live) return Promise.resolve(null)
     const api = `${live.origin}/player_api.php?username=${enc(live.user)}&password=${enc(
@@ -367,7 +372,7 @@ export function loadNowPlaying(url: string): Promise<Program[] | null> {
     )}&action=get_short_epg&stream_id=${enc(live.id)}&limit=3`
     return Promise.resolve()
         .then(() => {
-            return fetchJson<EpgResponse>(api)
+            return fetchJson<EpgResponse>(resolveProxyUrl(proxy, api, { raw: true }))
         })
         .then((data) => {
             const list = data && data.epg_listings
@@ -408,6 +413,7 @@ function stalkerCall<T = unknown>(
     mac: string | undefined,
     params: string,
     token?: string,
+    proxy?: string,
 ): Promise<T> {
     const query = `type=stb&mac=${enc(mac ?? "")}&token=${enc(token || "")}&${params}`
     const headers: Record<string, string> = {
@@ -417,7 +423,7 @@ function stalkerCall<T = unknown>(
     }
     if (token) headers.Authorization = `Bearer ${token}`
     return withTimeout(
-        fetchJson<T>(`${endpoint}?${query}`, headers),
+        fetchJson<T>(resolveProxyUrl(proxy, `${endpoint}?${query}`, { raw: true }), headers),
         "The Stalker portal is not responding",
     )
 }
@@ -455,10 +461,17 @@ export function loadStalker(
     const portal = (list.origin || "").replace(/\/+$/, "")
     const mac = list.mac
     if (!portal || !mac) return Promise.reject(new Error("Portal or MAC missing"))
+    const proxy = effectiveProxyUrl(list)
 
     if (onProgress) onProgress({ label: "Fetching categories" })
     return firstEndpoint(stalkerEndpoints(portal), (endpoint) => {
-        return stalkerCall<{ js?: { token?: string } }>(endpoint, mac, "action=handshake&prehash=0")
+        return stalkerCall<{ js?: { token?: string } }>(
+            endpoint,
+            mac,
+            "action=handshake&prehash=0",
+            undefined,
+            proxy,
+        )
     }).then((hello) => {
         const token = hello.value?.js?.token || ""
         if (!token) throw new Error("The portal gave no token (MAC not authorised?)")
@@ -468,7 +481,7 @@ export function loadStalker(
         list.token = token
         list.endpoint = hello.endpoint
         if (onProgress) onProgress({ label: "Downloading" })
-        return stalkerCall(hello.endpoint, mac, "action=get_profile", token)
+        return stalkerCall(hello.endpoint, mac, "action=get_profile", token, proxy)
             .catch(() => {})
             .then(() => {
                 return stalkerCall<{ js?: { data?: StalkerRow[] } | StalkerRow[] }>(
@@ -476,6 +489,7 @@ export function loadStalker(
                     mac,
                     "action=get_all_channels",
                     token,
+                    proxy,
                 )
             })
             .then((data) => {
@@ -485,6 +499,7 @@ export function loadStalker(
                     mac,
                     "action=get_genres",
                     token,
+                    proxy,
                 )
                     .then((genresData) => {
                         ;(genresData && genresData.js ? genresData.js : []).forEach((genre) => {
@@ -518,6 +533,7 @@ export function resolveStalkerUrl(list: Source, channel: Channel): Promise<strin
         list.mac,
         `action=create_link&cmd=${enc(channel.cmd ?? "")}`,
         list.token,
+        effectiveProxyUrl(list),
     ).then((data) => {
         const cmd = data && data.js && data.js.cmd
         if (!cmd) throw new Error("The portal returned no stream address")
@@ -527,6 +543,7 @@ export function resolveStalkerUrl(list: Source, channel: Channel): Promise<strin
 
 export function load(list: Source, onProgress?: (p: LoadProgress) => void): Promise<Channel[]> {
     if (!list) return Promise.reject(new Error("Unknown source"))
+    const proxy = effectiveProxyUrl(list)
 
     if (list.kind === "stalker") {
         return loadStalker(list, onProgress).then((channels) => {
@@ -539,7 +556,7 @@ export function load(list: Source, onProgress?: (p: LoadProgress) => void): Prom
             ? { origin: list.origin, user: list.user!, pass: list.pass! }
             : parsePortal(list.url ?? "", list.user, list.pass)
         if (!portal) return Promise.reject(new Error("Server, username or password missing"))
-        return loadXtream(portal, onProgress)
+        return loadXtream(portal, onProgress, proxy)
     }
 
     const captureEpgUrl = (epgUrl: string) => {
@@ -547,7 +564,7 @@ export function load(list: Source, onProgress?: (p: LoadProgress) => void): Prom
     }
     if (list.source === "text") return loadM3uText(list.text ?? "", onProgress, captureEpgUrl)
     if (list.source === "url" || list.url)
-        return loadM3uUrl(list.url ?? "", onProgress, captureEpgUrl)
+        return loadM3uUrl(list.url ?? "", onProgress, captureEpgUrl, proxy)
     return Promise.reject(new Error("I do not know how to load that source"))
 }
 

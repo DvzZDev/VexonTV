@@ -571,6 +571,43 @@ describe("applySyncedSources", () => {
         expect(sources.value.map((source) => source.name)).toEqual(["A", "C", "B"])
     })
 
+    it("reloads when proxyUrl changes or is cleared by sync", () => {
+        const source = addSource(draft("Proxied", { proxyUrl: "https://relay.example/proxy" }))
+        channelsBySource.value = { [source.id]: [channel("one")] }
+        sourceStatus.value = { [source.id]: { status: "ready", count: 1 } }
+
+        const changed = applySyncedSources([
+            {
+                id: source.id,
+                name: "Proxied",
+                kind: "m3u",
+                source: "url",
+                url: source.url,
+                proxyUrl: "https://new-relay.example/proxy",
+            },
+        ])
+        expect(changed.toLoadIds).toEqual([source.id])
+        expect(changed.changes).toEqual(["Updated 'Proxied'"])
+        expect(sources.value[0].proxyUrl).toBe("https://new-relay.example/proxy")
+        expect(channelsBySource.value[source.id]).toBeUndefined()
+
+        channelsBySource.value = { [source.id]: [channel("one")] }
+        sourceStatus.value = { [source.id]: { status: "ready", count: 1 } }
+        const cleared = applySyncedSources([
+            {
+                id: source.id,
+                name: "Proxied",
+                kind: "m3u",
+                source: "url",
+                url: source.url,
+            },
+        ])
+        expect(cleared.toLoadIds).toEqual([source.id])
+        expect(cleared.changes).toEqual(["Updated 'Proxied'"])
+        expect(sources.value[0].proxyUrl).toBeUndefined()
+        expect(channelsBySource.value[source.id]).toBeUndefined()
+    })
+
     it("reloads when a synced endpoint changes", () => {
         const source = addSource({
             name: "Stalker",
@@ -721,6 +758,33 @@ describe("buildSyncSnapshot", () => {
             channelCount: 2,
         })
         expect(smallItem?.textOmitted).toBeUndefined()
+    })
+
+    it("preserves proxyUrl through sync snapshots and applied sources", () => {
+        const proxied = addSource(draft("Proxied", { proxyUrl: "https://relay.example/proxy" }))
+
+        const snapshot = buildSyncSnapshot(3)
+        const item = snapshot.sources.find((s) => s.id === proxied.id)
+        expect(item?.proxyUrl).toBe("https://relay.example/proxy")
+
+        const source = { ...(item as NonNullable<typeof item>), id: proxied.id }
+        const result = applySyncedSources([source])
+        expect(result.changes).toEqual([])
+        expect(sources.value[0].proxyUrl).toBe("https://relay.example/proxy")
+
+        const added = applySyncedSources([
+            {
+                id: "synced-proxy",
+                name: "Synced",
+                kind: "m3u",
+                source: "url",
+                url: "https://example.com/synced.m3u",
+                proxyUrl: "https://synced-relay.example/proxy",
+            },
+        ])
+        expect(added.toLoadIds).toEqual(["synced-proxy"])
+        const created = sources.value.find((s) => s.id === "synced-proxy")
+        expect(created?.proxyUrl).toBe("https://synced-relay.example/proxy")
     })
 
     it("skips corrupt local sources instead of throwing", () => {

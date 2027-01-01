@@ -30,7 +30,14 @@ import {
     scrollFocusedIntoView,
     type Direction,
 } from "../core/focus"
-import { channelKey, favorites, isFavorite, recents, toggleFavorite } from "../core/library"
+import {
+    channelKey,
+    effectiveProxyUrl,
+    favorites,
+    isFavorite,
+    recents,
+    toggleFavorite,
+} from "../core/library"
 import {
     activeEngineLabel,
     formatProgramClock,
@@ -109,6 +116,7 @@ export function LiveTvScreen() {
     const sourceList = sources.value
     const currentSourceId = activeSourceId.value
     const currentSource = activeSource.value
+    const currentProxy = currentSource ? effectiveProxyUrl(currentSource) : undefined
     const status = currentSourceId
         ? (sourceStatus.value[currentSourceId] ?? { status: "idle" as const })
         : { status: "idle" as const }
@@ -209,6 +217,7 @@ export function LiveTvScreen() {
     const stageSource = stageEntry
         ? (sourceList.find((s) => s.id === stageEntry.sourceId) ?? null)
         : null
+    const stageProxy = stageSource ? effectiveProxyUrl(stageSource) : undefined
     const stageGuidePrograms = useMemo(() => {
         if (!stageEntry) return []
         const nowMs = Date.now()
@@ -218,6 +227,7 @@ export function LiveTvScreen() {
                 stageSource.epgUrl,
                 nowMs - 15 * 60_000,
                 nowMs + 12 * 60 * 60_000,
+                effectiveProxyUrl(stageSource),
             )
             if (xmltv.length > 0) return xmltv.slice(0, 8)
         }
@@ -231,6 +241,7 @@ export function LiveTvScreen() {
         stageEntry?.channel.tvgId,
         stageEntry?.channel.url,
         stageSource?.epgUrl,
+        stageProxy,
         stageMatchesEpg,
         previewPrograms.value,
         currentEpgVersion,
@@ -242,8 +253,10 @@ export function LiveTvScreen() {
 
     // Keep XMLTV guide warmed for the currently active source when it declares an epgUrl.
     useEffect(() => {
-        if (currentSource?.epgUrl) void ensureEpgLoaded(currentSource.epgUrl)
-    }, [currentSource?.epgUrl])
+        if (currentSource?.epgUrl) {
+            void ensureEpgLoaded(currentSource.epgUrl, effectiveProxyUrl(currentSource))
+        }
+    }, [currentSource?.epgUrl, currentProxy])
 
     function measurePreviewRect(): PlayerRect | null {
         const el = previewStageRef.current

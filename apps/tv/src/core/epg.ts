@@ -1,4 +1,5 @@
 import { signal } from "@preact/signals"
+import { resolveProxyUrl } from "@vexontv/shared"
 import type { Channel, Program } from "../types/domain"
 import { devProxyUrl } from "./devPlayer"
 
@@ -230,35 +231,44 @@ async function readResponseXml(res: Response): Promise<string> {
     return res.text()
 }
 
-function fetchTargetUrl(rawUrl: string): string {
+function epgCacheKey(epgUrl: string, proxy?: string): string {
+    return proxy ? `${epgUrl}\n${proxy}` : epgUrl
+}
+
+function fetchTargetUrl(rawUrl: string, proxy?: string): string {
+    if (proxy) return resolveProxyUrl(proxy, rawUrl, { raw: true })
     if (import.meta.env.DEV && import.meta.env.MODE !== "test") {
         return devProxyUrl(rawUrl)
     }
     return rawUrl
 }
 
-export function getCachedEpg(epgUrl?: string | null): XmltvGuide | null {
+export function getCachedEpg(epgUrl?: string | null, proxy?: string): XmltvGuide | null {
     if (!epgUrl) return null
-    return cache.get(epgUrl) ?? null
+    return cache.get(epgCacheKey(epgUrl, proxy)) ?? null
 }
 
-export function ensureEpgLoaded(epgUrl?: string | null): Promise<XmltvGuide | null> {
+export function ensureEpgLoaded(
+    epgUrl?: string | null,
+    proxy?: string,
+): Promise<XmltvGuide | null> {
     if (!epgUrl) return Promise.resolve(null)
-    const cached = cache.get(epgUrl)
+    const key = epgCacheKey(epgUrl, proxy)
+    const cached = cache.get(key)
     if (cached && Date.now() - cached.fetchedAt < EPG_CACHE_TTL_MS) {
         return Promise.resolve(cached)
     }
-    const existing = inFlight.get(epgUrl)
+    const existing = inFlight.get(key)
     if (existing) return existing
 
-    const task = fetch(fetchTargetUrl(epgUrl))
+    const task = fetch(fetchTargetUrl(epgUrl, proxy))
         .then((res) => {
             if (!res.ok) throw new Error(`HTTP ${res.status}`)
             return readResponseXml(res)
         })
         .then((xml) => {
             const guide = parseXmltv(xml, epgUrl)
-            cache.set(epgUrl, guide)
+            cache.set(key, guide)
             epgVersion.value += 1
             return guide
         })
@@ -267,10 +277,10 @@ export function ensureEpgLoaded(epgUrl?: string | null): Promise<XmltvGuide | nu
             return cached ?? null
         })
         .finally(() => {
-            inFlight.delete(epgUrl)
+            inFlight.delete(key)
         })
 
-    inFlight.set(epgUrl, task)
+    inFlight.set(key, task)
     return task
 }
 
@@ -304,8 +314,9 @@ export function getNowAndNext(
     channel: Channel,
     epgUrl?: string | null,
     nowMs = Date.now(),
+    proxy?: string,
 ): Program[] {
-    const guide = getCachedEpg(epgUrl)
+    const guide = getCachedEpg(epgUrl, proxy)
     if (!guide) return []
     const channelId = resolveChannelId(guide, channel)
     if (!channelId) return []
@@ -329,8 +340,9 @@ export function getGuidePrograms(
     epgUrl?: string | null,
     fromMs = Date.now() - 60 * 60 * 1000,
     toMs = Date.now() + 12 * 60 * 60 * 1000,
+    proxy?: string,
 ): Program[] {
-    const guide = getCachedEpg(epgUrl)
+    const guide = getCachedEpg(epgUrl, proxy)
     if (!guide) return []
     const channelId = resolveChannelId(guide, channel)
     if (!channelId) return []
@@ -341,8 +353,8 @@ export function getGuidePrograms(
         .map((item) => item.program)
 }
 
-export function getGuideChannels(epgUrl?: string | null): XmltvChannel[] {
-    return getCachedEpg(epgUrl)?.channels ?? []
+export function getGuideChannels(epgUrl?: string | null, proxy?: string): XmltvChannel[] {
+    return getCachedEpg(epgUrl, proxy)?.channels ?? []
 }
 
 export function resetEpgCache(): void {

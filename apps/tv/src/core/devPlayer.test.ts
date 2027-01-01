@@ -241,6 +241,34 @@ describe("playWithDevEngine", () => {
         expect(callbacks.onError).not.toHaveBeenCalled()
     })
 
+    it("uses originalUrl for stream kind and skips the dev proxy when requested", async () => {
+        const video = makeVideo()
+        const callbacks = makeCallbacks()
+        const relayUrl = "https://relay.example/proxy?url=abc&raw=1"
+        playWithDevEngine(relayUrl, video, callbacks, {
+            originalUrl: "https://cdn.example/live/channel.m3u8",
+            skipDevProxy: true,
+        })
+
+        await vi.waitFor(() => expect(mocks.MockHls.instances).toHaveLength(1))
+        const hls = mocks.MockHls.instances[0]
+        expect(callbacks.onEngine).toHaveBeenCalledWith("Web · HLS")
+        expect(hls.loadSource).toHaveBeenCalledWith(relayUrl)
+
+        const tsVideo = makeVideo()
+        const tsCallbacks = makeCallbacks()
+        const tsRelay = "https://relay.example/proxy?url=ts&raw=1"
+        playWithDevEngine(tsRelay, tsVideo, tsCallbacks, {
+            originalUrl: "http://panel.example/live/user/pass/5.ts",
+            skipDevProxy: true,
+        })
+        await vi.waitFor(() => expect(mocks.MockMpegtsPlayer.instances).toHaveLength(1))
+        expect(tsCallbacks.onEngine).toHaveBeenCalledWith("Web · TS")
+        expect(mocks.createPlayerCalls[0]).toMatchObject({
+            source: { type: "mpegts", isLive: true, url: tsRelay },
+        })
+    })
+
     it("dispatches TS URLs to mpegts.js and tears down on error", async () => {
         const video = makeVideo()
         const callbacks = makeCallbacks()

@@ -228,6 +228,29 @@ describe("SourcesScreen", () => {
         expect(getByRole("button", { name: /^Remove$/i })).toBeTruthy()
         expect(focusZone.value).toBe("content")
     })
+
+    it("opens source editing from the Edit action", () => {
+        const source = addSource({
+            name: "Alpha",
+            kind: "m3u",
+            source: "url",
+            url: "https://alpha.example/a.m3u8",
+        })
+        const onEditSource = vi.fn()
+        const { container } = render(
+            <SourcesScreen
+                onOpenAdd={vi.fn()}
+                onOpenPhoneSync={vi.fn()}
+                onEditSource={onEditSource}
+            />,
+        )
+        const row = container.querySelector(`[data-source-id="${source.id}"]`) as HTMLElement
+
+        fireEvent.click(within(row).getByRole("button", { name: /^Edit$/i }))
+
+        expect(onEditSource).toHaveBeenCalledTimes(1)
+        expect(onEditSource.mock.calls[0]?.[0]).toMatchObject({ id: source.id })
+    })
 })
 
 describe("AddSourceModal", () => {
@@ -304,6 +327,77 @@ describe("AddSourceModal", () => {
         })
         expect(onClose).toHaveBeenCalledTimes(1)
         expect(modalOpen.value).toBe(false)
+    })
+
+    it("saves a valid per-source proxyUrl on create", async () => {
+        testAndSaveMock.mockRejectedValueOnce(new Error("blocked"))
+        const relay = "https://relay.example.com/proxy?token=abc"
+        const { getByLabelText, getByRole, findByText } = render(
+            <AddSourceModal open initialTab="m3u" onClose={vi.fn()} />,
+        )
+
+        fireEvent.input(getByLabelText("Playlist URL"), {
+            target: { value: "https://lists.example/playlist.m3u8" },
+        })
+        fireEvent.input(getByLabelText("Proxy / Relay URL"), {
+            target: { value: relay },
+        })
+        fireEvent.click(getByRole("button", { name: /^Test & Save$/i }))
+
+        expect(await findByText("blocked")).toBeTruthy()
+        expect(testAndSaveMock.mock.calls[0]?.[0]).toMatchObject({ proxyUrl: relay })
+
+        fireEvent.click(getByRole("button", { name: /^Save Without Testing$/i }))
+
+        expect(sources.value[0]?.proxyUrl).toBe(relay)
+    })
+
+    it("rejects an invalid per-source proxyUrl on create", () => {
+        const { getByLabelText, getByRole } = render(
+            <AddSourceModal open initialTab="m3u" onClose={vi.fn()} />,
+        )
+
+        fireEvent.input(getByLabelText("Playlist URL"), {
+            target: { value: "https://lists.example/playlist.m3u8" },
+        })
+        fireEvent.input(getByLabelText("Proxy / Relay URL"), {
+            target: { value: "ftp://relay.example.com" },
+        })
+        fireEvent.click(getByRole("button", { name: /^Test & Save$/i }))
+
+        expect(getByRole("alert").textContent).toContain(
+            "Proxy URL must start with http:// or https://",
+        )
+        expect(testAndSaveMock).not.toHaveBeenCalled()
+    })
+
+    it("edits an existing source and clears its proxyUrl", () => {
+        const source = addSource({
+            name: "Alpha",
+            kind: "m3u",
+            source: "url",
+            url: "https://alpha.example/a.m3u8",
+            proxyUrl: "https://old-relay.example.com/proxy",
+        })
+        const onClose = vi.fn()
+        const { getByLabelText, getByRole } = render(
+            <AddSourceModal open initial={source} onClose={onClose} />,
+        )
+
+        expect(getByRole("dialog", { name: "Edit Source" })).toBeTruthy()
+        expect((getByLabelText("Name (optional)") as HTMLInputElement).value).toBe("Alpha")
+        expect((getByLabelText("Playlist URL") as HTMLInputElement).value).toBe(
+            "https://alpha.example/a.m3u8",
+        )
+        const proxyInput = getByLabelText("Proxy / Relay URL") as HTMLInputElement
+        expect(proxyInput.value).toBe("https://old-relay.example.com/proxy")
+
+        fireEvent.input(proxyInput, { target: { value: "" } })
+        fireEvent.click(getByRole("button", { name: /^Save Changes$/i }))
+
+        expect(sources.value.find((entry) => entry.id === source.id)?.proxyUrl).toBeUndefined()
+        expect(refreshMock).toHaveBeenCalledWith(source.id)
+        expect(onClose).toHaveBeenCalledTimes(1)
     })
 })
 
