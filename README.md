@@ -15,7 +15,6 @@
   <a href="https://github.com/DvzZDev/VexonTV/actions/workflows/test.yml"><img src="https://github.com/DvzZDev/VexonTV/actions/workflows/test.yml/badge.svg" alt="tests"></a>
   <a href="https://github.com/DvzZDev/VexonTV/releases"><img src="https://img.shields.io/github/v/tag/DvzZDev/VexonTV?label=release&color=blue" alt="release"></a>
   <img src="https://img.shields.io/badge/Tizen-8.0-1428a0.svg" alt="Tizen 8.0">
-  <img src="https://img.shields.io/badge/build_step-none-4c1.svg" alt="No build step">
   <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome"></a>
 </p>
 
@@ -180,8 +179,8 @@ Not affiliated with Samsung or the Tizen Project.
 ## 🛠 For developers
 
 ```bash
-pnpm install && pnpm test          # the test suites
-python3 tools/build-wgt.py         # -> dist/VexonTV.wgt
+pnpm install && pnpm check         # format, lint, typecheck, tests and builds
+pnpm build:wgt                     # -> dist/VexonTV.wgt
 ```
 
 Tests, file map and packaging: [docs/DEVELOPING.md](docs/DEVELOPING.md).

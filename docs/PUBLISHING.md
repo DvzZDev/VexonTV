@@ -1,5 +1,11 @@
 # Publishing to the community packages
 
+> [!NOTE]
+> The `source: "build"` manifest below describes `main` (v1, no build step).
+> When **`v2`** merges to `main`, switch the Apps2Samsung manifest to `source: "release"`
+> (see **The other option** below) so it consumes the `VexonTV.wgt` uploaded by
+> `.github/workflows/release.yml`.
+
 VexonTV ships in the [Tizen community packages][community] bundle, which is the app list
 Apps2Samsung installs from. Each app is one JSON file in their `packages/` folder.
 
