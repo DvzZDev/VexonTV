@@ -57,9 +57,9 @@ function ActiveSourceBadge({ active }: { active: boolean }) {
         <span
             ref={ref}
             aria-hidden={presence.phase === "exit" || undefined}
-            class="inline-flex shrink-0 items-center gap-1 rounded-full border border-ok/35 bg-gradient-to-r from-ok/20 via-ok/10 to-transparent px-2.5 py-0.5 text-[12px] font-semibold leading-tight tracking-[-0.01em] text-ok"
+            class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-ok/35 bg-gradient-to-r from-ok/20 via-ok/10 to-transparent px-3 py-1 text-[13px] font-semibold leading-tight tracking-[-0.01em] text-ok"
         >
-            <span class="h-1.5 w-1.5 rounded-full bg-ok" />
+            <span class="h-2 w-2 rounded-full bg-ok" />
             Active
         </span>
     )
@@ -101,8 +101,8 @@ function CardActionsBar({
     }, [confirming])
 
     return (
-        <div class="mt-auto border-t border-line pt-6">
-            <div ref={ref} class="flex h-[48px] items-center gap-3">
+        <div class="mt-auto border-t border-line pt-4">
+            <div ref={ref} class="flex h-[44px] items-center gap-2.5">
                 {confirming ? (
                     <>
                         <Button
@@ -115,7 +115,7 @@ function CardActionsBar({
                         </Button>
                         <Button
                             variant="danger"
-                            class="h-11 rounded-full border border-danger/40 px-5 text-[16px] tracking-[-0.015em]"
+                            class="h-11 rounded-full px-5 text-[16px] tracking-[-0.015em]"
                             focused={actionFocused(1)}
                             onClick={onConfirmDelete}
                         >
@@ -127,7 +127,7 @@ function CardActionsBar({
                         <Button
                             variant={isActive ? "ghost" : "secondary"}
                             class={cn(
-                                "h-11 min-w-[104px] rounded-full px-6 text-[16px] tracking-[-0.015em]",
+                                "h-11 min-w-[104px] rounded-full px-5 text-[16px] tracking-[-0.015em]",
                                 isActive
                                     ? "border border-line-2 text-text-2"
                                     : "bg-accent/18 text-text border border-accent/45",
@@ -156,7 +156,7 @@ function CardActionsBar({
                             Refresh
                         </Button>
                         <Button
-                            variant="ghost"
+                            variant="danger"
                             class="ml-auto h-11 rounded-full px-5 text-[16px] tracking-[-0.015em]"
                             focused={actionFocused(3)}
                             onClick={onRequestDelete}
@@ -557,8 +557,8 @@ export function SourcesScreen({
                         </p>
                     </div>
 
-                    <div class="flex flex-col items-center rounded-[18px] border border-line-2 bg-panel px-10 py-11 text-center backdrop-blur-md">
-                        <div class="relative flex h-[256px] w-[256px] items-center justify-center overflow-hidden rounded-xl bg-white p-4">
+                    <div class="tv-card flex flex-col items-center px-10 py-11 text-center">
+                        <div class="relative flex h-[272px] w-[272px] items-center justify-center overflow-hidden rounded-xl bg-white p-4">
                             {live.session && live.phase !== "loading" ? (
                                 <div
                                     class={cn(
@@ -577,7 +577,7 @@ export function SourcesScreen({
                         {live.session && (
                             <span
                                 data-testid="qr-code"
-                                class="mt-6 font-mono text-[32px] font-semibold leading-none tracking-[0.16em] text-text tabular-nums"
+                                class="mt-6 font-mono text-[36px] font-semibold leading-none tracking-[0.16em] text-text tabular-nums"
                             >
                                 {live.session.formattedCode}
                             </span>
@@ -586,7 +586,7 @@ export function SourcesScreen({
                             role="status"
                             data-testid="qr-status"
                             class={cn(
-                                "mt-5 inline-flex max-w-full items-center gap-2 rounded-full border px-4 py-1.5 text-[15px] font-medium tracking-[-0.015em]",
+                                "mt-5 inline-flex max-w-full items-center gap-2 rounded-full border px-4 py-2 text-[16px] font-medium tracking-[-0.015em]",
                                 live.phase === "error"
                                     ? "border-danger/40 bg-danger/12 text-danger"
                                     : live.phase === "expired"
@@ -597,21 +597,21 @@ export function SourcesScreen({
                             )}
                         >
                             {(live.phase === "loading" || live.syncingCount > 0) && (
-                                <Loader2 size={15} class="shrink-0 animate-spin" />
+                                <Loader2 size={16} class="shrink-0 animate-spin" />
                             )}
                             <span class="break-words">{statusText}</span>
                         </span>
                         {qrFailed && (
                             <Button
                                 variant="secondary"
-                                class="mt-5 h-11 rounded-full border border-line-3 bg-transparent px-6 text-[16px]"
+                                class="mt-5 h-12 rounded-full border border-line-3 bg-transparent px-6 text-[17px]"
                                 onClick={live.retry}
                             >
-                                <RefreshCw size={16} />
+                                <RefreshCw size={17} />
                                 Try again
                             </Button>
                         )}
-                        <p class="mt-5 text-[15px] tracking-[-0.015em] text-text-3">
+                        <p class="mt-5 text-[16px] tracking-[-0.015em] text-text-3">
                             Changes sync instantly.
                         </p>
                     </div>
@@ -660,7 +660,7 @@ export function SourcesScreen({
                     </div>
                 </div>
 
-                <div ref={gridRef} class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                <div ref={gridRef} class="grid grid-cols-1 xl:grid-cols-2 gap-5">
                     {sources.value.map((source, rowIndex) => {
                         const status = sourceStatus.value[source.id] ?? {
                             status: "idle" as const,
@@ -687,84 +687,90 @@ export function SourcesScreen({
                                 }}
                                 data-source-id={source.id}
                                 class={cn(
-                                    "tv-card flex flex-col gap-6 p-8",
+                                    "tv-card flex flex-col gap-4 px-6 py-5",
                                     rowFocused
                                         ? "tv-card-focused scale-100"
                                         : isActive && "border-accent/55",
                                 )}
                             >
-                                <div class="flex flex-col">
-                                    <div class="flex h-7 items-center justify-between gap-4">
-                                        <span class="text-[14px] font-semibold tracking-[-0.015em] text-accent">
+                                <div class="flex h-7 items-center justify-between gap-4">
+                                    <div class="flex min-w-0 items-center gap-2 text-[15px] tracking-[-0.01em]">
+                                        <span class="shrink-0 font-semibold text-accent">
                                             {KIND_LABEL[source.kind] ?? source.kind}
                                         </span>
-                                        <div class="flex shrink-0 items-center gap-2">
-                                            {activeProxy && (
-                                                <span
-                                                    title={activeProxy}
-                                                    data-testid="source-proxy-flag"
-                                                    class={cn(
-                                                        "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px] font-semibold leading-tight tracking-[-0.01em]",
-                                                        proxyInsecure
-                                                            ? "border-warn/35 bg-gradient-to-r from-warn/20 via-warn/10 to-transparent text-warn"
-                                                            : "border-accent/30 bg-gradient-to-r from-accent/18 via-accent/8 to-transparent text-text-2",
-                                                    )}
-                                                >
-                                                    <Shield size={11} aria-hidden="true" />
-                                                    <span>
-                                                        {sourceProxy ? "Proxy" : "Global proxy"}
-                                                    </span>
+                                        <span aria-hidden="true" class="text-text-3">
+                                            ·
+                                        </span>
+                                        <span class="truncate text-text-2">
+                                            {sourceEndpoint(source)}
+                                        </span>
+                                    </div>
+                                    <div class="flex shrink-0 items-center gap-2">
+                                        {activeProxy && (
+                                            <span
+                                                title={activeProxy}
+                                                data-testid="source-proxy-flag"
+                                                class={cn(
+                                                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-semibold leading-tight tracking-[-0.01em]",
+                                                    proxyInsecure
+                                                        ? "border-warn/35 bg-gradient-to-r from-warn/20 via-warn/10 to-transparent text-warn"
+                                                        : "border-accent/30 bg-gradient-to-r from-accent/18 via-accent/8 to-transparent text-text-2",
+                                                )}
+                                            >
+                                                <Shield size={13} aria-hidden="true" />
+                                                <span>
+                                                    {sourceProxy ? "Proxy" : "Global proxy"}
                                                 </span>
-                                            )}
-                                            <ActiveSourceBadge active={isActive} />
-                                        </div>
-                                    </div>
-                                    <div class="mt-2 truncate font-display text-[28px] font-semibold tracking-[-0.025em] text-text leading-[1.16]">
-                                        {source.name || hostOf(source.url ?? source.origin)}
-                                    </div>
-                                    <div class="mt-1.5 truncate text-[16px] tracking-[-0.015em] text-text-2">
-                                        {sourceEndpoint(source)}
+                                            </span>
+                                        )}
+                                        <ActiveSourceBadge active={isActive} />
                                     </div>
                                 </div>
 
-                                <div class="h-[58px] flex flex-col justify-center">
-                                    {status.status === "loading" ? (
-                                        <div class="flex flex-col gap-2.5">
-                                            <div class="flex items-center justify-between gap-3 text-[16px] tracking-[-0.015em] text-text-2">
-                                                <span class="truncate">
-                                                    {status.progress?.label ?? "Loading"}
-                                                </span>
-                                                {typeof status.progress?.count === "number" && (
-                                                    <span class="tabular-nums text-text-3">
-                                                        {status.progress.count.toLocaleString()} ch
+                                <div class="flex h-[48px] items-center justify-between gap-6">
+                                    <div class="min-w-0 truncate font-display text-[30px] lg:text-[32px] font-semibold tracking-[-0.025em] text-text leading-none">
+                                        {source.name || hostOf(source.url ?? source.origin)}
+                                    </div>
+                                    <div class="shrink-0 text-right">
+                                        {status.status === "loading" ? (
+                                            <div class="flex w-[200px] flex-col gap-2">
+                                                <div class="flex items-center justify-between gap-3 text-[14px] tracking-[-0.01em] text-text-2">
+                                                    <span class="truncate">
+                                                        {status.progress?.label ?? "Loading"}
                                                     </span>
-                                                )}
+                                                    {typeof status.progress?.count === "number" && (
+                                                        <span class="shrink-0 tabular-nums text-text-3">
+                                                            {status.progress.count.toLocaleString()}{" "}
+                                                            ch
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div class="h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
+                                                    <div class="h-full w-1/2 animate-pulse rounded-full bg-accent" />
+                                                </div>
                                             </div>
-                                            <div class="h-1 w-full overflow-hidden rounded-full bg-surface-3">
-                                                <div class="h-full w-1/2 animate-pulse rounded-full bg-accent" />
+                                        ) : status.status === "ready" ? (
+                                            <div class="flex items-baseline justify-end gap-2">
+                                                <span class="font-display text-[30px] lg:text-[32px] font-normal tracking-[-0.03em] leading-none text-text tabular-nums">
+                                                    {(status.count ?? 0).toLocaleString()}
+                                                </span>
+                                                <span class="text-[15px] tracking-[-0.01em] text-text-2">
+                                                    channels
+                                                </span>
                                             </div>
-                                        </div>
-                                    ) : status.status === "ready" ? (
-                                        <div class="flex items-baseline gap-2.5">
-                                            <span class="font-display text-[36px] font-normal tracking-[-0.03em] leading-none text-text tabular-nums">
-                                                {(status.count ?? 0).toLocaleString()}
+                                        ) : status.status === "error" ? (
+                                            <div class="flex max-w-[300px] items-center gap-2 text-[15px] text-danger">
+                                                <AlertCircle size={17} class="shrink-0" />
+                                                <span class="truncate">
+                                                    {status.error || "Failed to load"}
+                                                </span>
+                                            </div>
+                                        ) : (
+                                            <span class="text-[15px] tracking-[-0.01em] text-text-3">
+                                                Not loaded yet
                                             </span>
-                                            <span class="text-[16px] tracking-[-0.015em] text-text-2">
-                                                channels
-                                            </span>
-                                        </div>
-                                    ) : status.status === "error" ? (
-                                        <div class="flex items-start gap-2.5 text-[16px] text-danger">
-                                            <AlertCircle size={18} class="mt-0.5 shrink-0" />
-                                            <span class="line-clamp-2 break-words">
-                                                {status.error || "Failed to load"}
-                                            </span>
-                                        </div>
-                                    ) : (
-                                        <span class="text-[17px] tracking-[-0.015em] text-text-3">
-                                            Not loaded yet
-                                        </span>
-                                    )}
+                                        )}
+                                    </div>
                                 </div>
 
                                 <CardActionsBar
