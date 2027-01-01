@@ -10,7 +10,7 @@ const buttonVariants = cva(
                 primary: "tv-pill-primary border",
                 secondary: "bg-white/[0.09] text-text",
                 ghost: "bg-transparent text-text-2",
-                danger: "bg-danger/15 text-danger",
+                danger: "tv-pill-danger border",
             },
             size: {
                 md: "h-10 px-4 text-sm",
@@ -47,7 +47,11 @@ export function Button({
             type={type}
             disabled={disabled}
             data-focused={focused ? "true" : undefined}
-            class={cn(buttonVariants({ variant, size }), focused && "tv-pill-focused", className)}
+            class={cn(
+                buttonVariants({ variant, size }),
+                focused && (variant === "danger" ? "tv-pill-danger-focused" : "tv-pill-focused"),
+                className,
+            )}
         />
     )
 }

@@ -23,6 +23,10 @@
     --color-ok: var(--t-ok);
     --color-warn: var(--t-warn);
     --color-danger: var(--t-danger);
+    --color-danger-soft: var(--t-danger-soft);
+    --color-danger-border: var(--t-danger-border);
+    --color-danger-focus-bg: var(--t-danger-focus-bg);
+    --color-danger-focus-text: var(--t-danger-focus-text);
     --color-live: var(--t-live);
     --color-primary-bg: var(--t-primary-bg);
     --color-primary-text: var(--t-primary-text);
@@ -57,6 +61,12 @@
         border-color: var(--t-primary-border);
     }
 
+    .tv-pill-danger {
+        background: var(--t-danger-soft);
+        color: var(--t-danger);
+        border-color: var(--t-danger-border);
+    }
+
     .tv-card {
         background: var(--t-panel-bg);
         border: 1px solid var(--t-line-2);
@@ -75,6 +85,21 @@
     color: var(--t-focus-text);
     border-color: var(--t-focus-bg);
     box-shadow: var(--t-shadow-focus);
+    transform: scale(1.02);
+    transition:
+        transform 180ms var(--ease-tv),
+        opacity 180ms var(--ease-tv),
+        background-color 180ms var(--ease-tv),
+        border-color 180ms var(--ease-tv),
+        color 180ms var(--ease-tv),
+        box-shadow 180ms var(--ease-tv);
+}
+
+.tv-pill-danger-focused {
+    background: var(--t-danger-focus-bg);
+    color: var(--t-danger-focus-text);
+    border-color: var(--t-danger-focus-bg);
+    box-shadow: var(--t-shadow-danger-focus);
     transform: scale(1.02);
     transition:
         transform 180ms var(--ease-tv),
@@ -325,6 +350,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .tv-pill-focused,
+    .tv-pill-danger-focused,
     .tv-card-focused {
         transform: none;
         transition: none;
