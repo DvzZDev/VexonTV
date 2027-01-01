@@ -74,6 +74,19 @@ function formatNowClock(now: Date): { time: string; date: string } {
     return { time, date }
 }
 
+function HomeClock({ time, date }: { time: string; date: string }) {
+    return (
+        <div data-testid="home-clock" class="flex flex-col items-end text-right select-none">
+            <div class="font-display text-[44px] lg:text-[52px] font-medium tracking-[-0.03em] tabular-nums leading-[0.95] text-text drop-shadow-[0_4px_24px_rgba(0,0,0,0.72)]">
+                {time}
+            </div>
+            <div class="mt-2 text-[15px] lg:text-[16px] font-normal tracking-[-0.01em] capitalize text-text/82 drop-shadow-[0_2px_12px_rgba(0,0,0,0.75)]">
+                {date}
+            </div>
+        </div>
+    )
+}
+
 function formatMediaTime(seconds: number): string {
     const total = Math.max(0, Math.floor(seconds))
     const hrs = Math.floor(total / 3600)
@@ -798,11 +811,12 @@ export function HomeScreen() {
     if (sourceList.length === 0) {
         return (
             <div class="relative flex h-full w-full flex-col justify-end px-14 pb-20">
-                <div class="absolute top-12 right-14 text-right select-none">
-                    <div class="font-display text-[28px] font-medium tracking-[-0.02em] tabular-nums text-text/92">
-                        {clockTime}
-                    </div>
-                    <div class="text-[13px] text-text-2">{clockDate}</div>
+                <div
+                    aria-hidden="true"
+                    class="pointer-events-none absolute top-0 right-0 h-[240px] w-[420px] bg-gradient-to-bl from-bg/55 via-bg/18 to-transparent"
+                />
+                <div class="absolute top-10 right-14">
+                    <HomeClock time={clockTime} date={clockDate} />
                 </div>
                 <div class="max-w-[680px]">
                     <h1 class="font-display text-[56px] font-semibold tracking-[-0.03em] leading-[1.06] text-text drop-shadow-[0_12px_36px_rgba(0,0,0,0.55)]">
@@ -837,19 +851,6 @@ export function HomeScreen() {
             </div>
         )
     }
-
-    const activeSourceObj =
-        sourceList.find((src) => src.id === currentSourceId) ?? sourceList[0] ?? null
-    const activeSourceName = activeSourceObj
-        ? activeSourceObj.name || KIND_LABEL[activeSourceObj.kind]
-        : null
-    const activeSourceStatus = activeSourceObj ? statusMap[activeSourceObj.id] : undefined
-    const activeSourceCount =
-        activeSourceObj && activeSourceStatus?.status === "ready"
-            ? (activeSourceStatus.count ?? channelsMap[activeSourceObj.id]?.length ?? 0)
-            : activeSourceObj
-              ? (channelsMap[activeSourceObj.id]?.length ?? 0)
-              : 0
 
     const totalLoaded = Object.values(channelsMap).reduce((sum, list) => sum + list.length, 0)
     const spotlightSourceName = spotlightEntry
@@ -989,37 +990,13 @@ export function HomeScreen() {
                         aria-label={spotlightEntry ? "Continue watching" : "Quick start"}
                         class="relative flex min-h-[420px] lg:min-h-[456px] flex-col justify-between px-14 pt-8 pb-10"
                     >
-                        {/* Top Status Bar: active source pill + clock */}
-                        <header class="flex items-start justify-end gap-6 select-none">
-                            <div class="flex items-center gap-4">
-                                {activeSourceName && (
-                                    <div class="inline-flex h-10 items-center gap-2 rounded-full border border-line-2 bg-panel px-4 text-[13px] font-medium text-text backdrop-blur-md">
-                                        <span
-                                            aria-hidden="true"
-                                            class={cn(
-                                                "h-2 w-2 rounded-full",
-                                                activeSourceStatus?.status === "error"
-                                                    ? "bg-danger"
-                                                    : "bg-ok",
-                                            )}
-                                        />
-                                        <span class="max-w-[180px] truncate">
-                                            {activeSourceName}
-                                        </span>
-                                        {activeSourceCount > 0 && (
-                                            <span class="tabular-nums text-text-2">
-                                                · {activeSourceCount.toLocaleString()} ch
-                                            </span>
-                                        )}
-                                    </div>
-                                )}
-                                <div class="text-right drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
-                                    <div class="font-display text-[26px] font-semibold tracking-[-0.02em] tabular-nums leading-none text-text">
-                                        {clockTime}
-                                    </div>
-                                    <div class="mt-1 text-[12px] text-text-2">{clockDate}</div>
-                                </div>
-                            </div>
+                        {/* Top-right ambient living-room clock (no floating source pill) */}
+                        <div
+                            aria-hidden="true"
+                            class="pointer-events-none absolute top-0 right-0 h-[220px] w-[420px] bg-gradient-to-bl from-bg/55 via-bg/18 to-transparent"
+                        />
+                        <header class="relative z-10 flex items-start justify-end">
+                            <HomeClock time={clockTime} date={clockDate} />
                         </header>
 
                         {spotlightEntry ? (
