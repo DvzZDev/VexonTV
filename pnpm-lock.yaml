@@ -47,6 +47,9 @@ importers:
       lucide-preact:
         specifier: ^1.96.0
         version: 1.96.0(preact@11.3.0)
+      motion:
+        specifier: ^15.0.3
+        version: 15.0.3
       preact:
         specifier: ^11.3.0
         version: 11.3.0(preact-render-to-string@6.8.4)

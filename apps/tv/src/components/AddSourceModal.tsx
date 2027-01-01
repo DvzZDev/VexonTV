@@ -1,6 +1,7 @@
+import { animateView } from "motion"
 import type { LucideIcon } from "lucide-preact"
 import { AlertCircle, ClipboardPaste, Cpu, Link2, Loader2, Server } from "lucide-preact"
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { isValidMac, parseProxyUrl } from "@vexontv/shared"
 import { hostOf, originOf, parseAuto, parsePortal } from "../core/api"
 import {
@@ -12,6 +13,15 @@ import {
 } from "../core/focus"
 import { addSource, refreshSource, testAndSaveSource, updateSource } from "../core/sources"
 import { cn } from "../lib/cn"
+import {
+    TV_DURATION,
+    TV_EASE,
+    TV_EASE_IN_OUT,
+    motionAnimate,
+    runWithDomCommit,
+    supportsViewTransitions,
+    useModalMotion,
+} from "../lib/motion"
 import type { LoadProgress, Source } from "../types/domain"
 import { Button } from "./ui/Button"
 
@@ -53,6 +63,7 @@ interface FieldProps {
     placeholder?: string
     type?: "text" | "url" | "password"
     multiline?: boolean
+    mono?: boolean
     disabled?: boolean
     focused?: boolean
     inputRef?: (el: HTMLInputElement | HTMLTextAreaElement | null) => void
@@ -66,19 +77,21 @@ function Field({
     placeholder,
     type = "text",
     multiline = false,
+    mono = false,
     disabled = false,
     focused = false,
     inputRef,
     onFocus,
 }: FieldProps) {
     const inputClass = cn(
-        "w-full bg-white/[0.07] focus:bg-white/[0.11] focus:outline-none text-text placeholder:text-text-3 px-4 rounded-[10px] text-[17px] disabled:opacity-50 transition-[background-color,box-shadow] duration-[160ms] ease-[var(--ease-tv)]",
-        multiline ? "min-h-[136px] resize-none py-3.5 leading-relaxed" : "h-[54px]",
-        focused && "bg-white/[0.12] shadow-[0_0_0_1.5px_rgba(255,255,255,0.6)]",
+        "w-full rounded-[10px] border border-line-2 bg-bg/55 text-text placeholder:text-text-3 px-4 text-[18px] tracking-[-0.015em] focus:border-accent focus:bg-surface-focus focus:outline-none disabled:opacity-50 transition-[background-color,border-color,box-shadow] duration-[220ms] ease-[var(--ease-tv)]",
+        mono && "font-mono text-[16px] tracking-normal",
+        multiline ? "min-h-[136px] resize-none py-3.5 leading-relaxed" : "h-[56px]",
+        focused && "border-accent bg-surface-focus shadow-[inset_0_0_0_1px_var(--t-accent)]",
     )
     return (
-        <label class="flex flex-col gap-2.5">
-            <span class="text-[14px] font-medium text-text-2">{label}</span>
+        <label class="flex flex-col gap-2">
+            <span class="text-[15px] font-medium tracking-[-0.015em] text-text-2">{label}</span>
             {multiline ? (
                 <textarea
                     ref={inputRef}
@@ -155,6 +168,7 @@ function ProxyField({
             <Field
                 label="Proxy / Relay URL"
                 type="url"
+                mono
                 value={value}
                 onInput={onInput}
                 placeholder="https://relay.example.com/?token=..."
@@ -163,12 +177,15 @@ function ProxyField({
                 inputRef={inputRef}
                 onFocus={onFocus}
             />
-            <p class="text-[13px] text-text-3">
+            <p class="text-[14px] leading-relaxed tracking-[-0.015em] text-text-3">
                 Traffic and source credentials pass through this relay. Leave empty to use the
                 global default.
             </p>
             {insecure && (
-                <p role="note" class="text-[13px] text-warn">
+                <p
+                    role="note"
+                    class="rounded-[10px] border border-warn/35 bg-warn/10 px-4 py-2.5 text-[14px] text-warn"
+                >
                     Plain http:// relays send credentials and stream URLs unencrypted. Use https://
                     when possible.
                 </p>
@@ -181,15 +198,16 @@ export function AddSourceModal({
     open,
     initialTab,
     initial,
+    managedByViewTransition,
     onClose,
 }: {
     open: boolean
     initialTab?: AddTab
     initial?: Source | null
+    managedByViewTransition?: boolean
     onClose: () => void
 }) {
     const [tab, setTab] = useState<AddTab>(initialTab ?? "quick")
-    const [tabDir, setTabDir] = useState<"left" | "right">("right")
     const [name, setName] = useState("")
     const [quickText, setQuickText] = useState("")
     const [m3uUrl, setM3uUrl] = useState("")
@@ -208,9 +226,15 @@ export function AddSourceModal({
     const [footerFocus, setFooterFocus] = useState<FooterKey>("cancel")
     const inputRefs = useRef<Array<HTMLInputElement | HTMLTextAreaElement | null>>([])
     const tabRefs = useRef<Partial<Record<AddTab, HTMLButtonElement | null>>>({})
-    const [tabBar, setTabBar] = useState<{ left: number; width: number } | null>(null)
+    const tabIndicatorRef = useRef<HTMLSpanElement | null>(null)
+    const tabIndicatorReadyRef = useRef(false)
+    const feedbackRef = useRef<HTMLDivElement | null>(null)
     const handlerRef = useRef<(dir: Direction) => boolean>(() => false)
     const attemptRef = useRef(0)
+    const lastInitialRef = useRef<Source | null>(null)
+    if (open) lastInitialRef.current = initial ?? null
+    const displayInitial = open ? (initial ?? null) : lastInitialRef.current
+    const modalMotion = useModalMotion(open, { managedByViewTransition })
 
     useEffect(() => {
         if (!open) return
@@ -252,12 +276,34 @@ export function AddSourceModal({
         // Reset modal state only when open transitions to true.
     }, [open, initial, initialTab])
 
-    useEffect(() => {
-        if (!open) return
+    useLayoutEffect(() => {
+        if (!open) {
+            tabIndicatorReadyRef.current = false
+            return
+        }
         const el = tabRefs.current[tab]
-        if (!el) return
-        setTabBar({ left: el.offsetLeft, width: el.offsetWidth })
-    }, [open, tab])
+        const bar = tabIndicatorRef.current
+        if (!el || !bar) return
+        const x = el.offsetLeft
+        const scaleX = Math.max(0.01, el.offsetWidth / 100)
+        if (!tabIndicatorReadyRef.current) {
+            tabIndicatorReadyRef.current = true
+            bar.style.transform = `translate3d(${x}px, 0, 0) scaleX(${scaleX})`
+            return
+        }
+        const handle = motionAnimate(bar, { x, scaleX }, { duration: 0.3, ease: TV_EASE_IN_OUT })
+        return () => handle.stop()
+    }, [open, tab, modalMotion.mounted])
+
+    useLayoutEffect(() => {
+        if (!open || (!error && !loading) || !feedbackRef.current) return
+        const handle = motionAnimate(
+            feedbackRef.current,
+            { opacity: [0, 1], y: [5, 0] },
+            { duration: TV_DURATION.fast, ease: TV_EASE },
+        )
+        return () => handle.stop()
+    }, [open, error, loading])
 
     useEffect(() => {
         if (!open) return
@@ -276,16 +322,30 @@ export function AddSourceModal({
     }
 
     function switchTab(next: AddTab): void {
-        const fromIdx = TABS.findIndex((item) => item.id === tab)
-        const toIdx = TABS.findIndex((item) => item.id === next)
-        if (toIdx !== fromIdx) setTabDir(toIdx > fromIdx ? "right" : "left")
-        setTab(next)
-        setError(null)
-        setCanSaveUntested(false)
-        setProgress(null)
-        setFocusArea("tabs")
-        setFocusInput(0)
-        setFooterFocus("cancel")
+        if (next === tab) return
+        const apply = () => {
+            setTab(next)
+            setError(null)
+            setCanSaveUntested(false)
+            setProgress(null)
+            setFocusArea("tabs")
+            setFocusInput(0)
+            setFooterFocus("cancel")
+        }
+        if (!supportsViewTransitions()) {
+            apply()
+            return
+        }
+        void animateView(() => runWithDomCommit(apply), {
+            duration: 0.28,
+            ease: TV_EASE,
+            interrupt: "immediate",
+        })
+            .add("[data-source-mode-fields]")
+            .crop(false)
+            .add("[data-source-proxy-field]")
+            .crop(false)
+            .layout({ duration: 0.28, ease: TV_EASE })
     }
 
     function closeModal(): void {
@@ -468,6 +528,22 @@ export function AddSourceModal({
                 return true
             }
             if (focusArea === "inputs") {
+                if (tab === "xtream") {
+                    if (dir === "up") {
+                        if (focusInput <= 0) setFocusArea("tabs")
+                        else if (focusInput === 2 || focusInput === 3) setFocusInput(1)
+                        else if (focusInput === 4) setFocusInput(2)
+                        else setFocusInput(focusInput - 1)
+                    } else if (focusInput === 2 || focusInput === 3) {
+                        setFocusInput(4)
+                    } else if (focusInput >= inputCount - 1) {
+                        setFocusArea("footer")
+                        setFooterFocus(buttons[0] ?? "cancel")
+                    } else {
+                        setFocusInput(focusInput + 1)
+                    }
+                    return true
+                }
                 if (dir === "up") {
                     if (focusInput <= 0) setFocusArea("tabs")
                     else setFocusInput(focusInput - 1)
@@ -498,6 +574,11 @@ export function AddSourceModal({
                 if (nextIndex !== currentIndex) switchTab(TABS[nextIndex].id)
                 return true
             }
+            if (focusArea === "inputs" && tab === "xtream") {
+                if (dir === "right" && focusInput === 2) setFocusInput(3)
+                else if (dir === "left" && focusInput === 3) setFocusInput(2)
+                return true
+            }
             if (focusArea === "footer") {
                 const currentIndex = Math.max(0, buttons.indexOf(footerFocus))
                 const step = dir === "left" ? -1 : 1
@@ -524,303 +605,320 @@ export function AddSourceModal({
         return true
     }
 
-    if (!open) return null
+    if (!modalMotion.mounted) return null
 
     return (
         <div
-            class="tv-scrim-in fixed inset-0 z-50 flex items-center justify-center bg-[#020408]/88 p-8"
+            ref={modalMotion.scrimRef}
+            data-source-modal-scrim=""
+            aria-hidden={modalMotion.exiting || undefined}
+            class={cn(
+                "fixed inset-0 z-50 flex items-center justify-center bg-bg/82 backdrop-blur-sm p-8",
+                modalMotion.exiting && "pointer-events-none",
+            )}
             role="dialog"
             aria-modal="true"
-            aria-label={initial ? "Edit Source" : "Add Source"}
+            aria-label={displayInitial ? "Edit Source" : "Add Source"}
             onClick={(event) => {
                 if (event.target === event.currentTarget) closeModal()
             }}
         >
-            <div class="tv-modal-in w-full max-w-[860px] rounded-2xl bg-modal px-10 py-9 shadow-[0_32px_90px_rgba(0,0,0,0.82)]">
-                <div>
-                    <h2 class="font-display text-[32px] font-semibold tracking-[-0.025em] text-text leading-tight">
-                        {initial ? "Edit Source" : "Add Source"}
-                    </h2>
-                    <p class="mt-2 text-[16px] text-text-2">
-                        {initial
-                            ? "Update this source's connection details or relay, then save changes."
-                            : "Paste a playlist or credentials to auto-detect, or pick a connection mode."}
-                    </p>
-                </div>
+            <div
+                ref={modalMotion.dialogRef}
+                data-source-modal=""
+                class="flex max-h-[calc(100vh-4rem)] w-full max-w-[920px] flex-col overflow-hidden rounded-[18px] border border-line-2 bg-modal/96 shadow-[0_24px_64px_rgba(0,0,0,0.68)] will-change-transform"
+            >
+                <div ref={modalMotion.contentRef} class="flex min-h-0 flex-1 flex-col">
+                    <div class="px-10 pt-9 pb-6">
+                        <h2 class="font-display text-[34px] font-semibold tracking-[-0.03em] text-text leading-[1.12]">
+                            {displayInitial ? "Edit Source" : "Add Source"}
+                        </h2>
+                        <p class="mt-2 text-[17px] tracking-[-0.015em] text-text-2">
+                            {displayInitial
+                                ? "Update this source's connection details or relay, then save changes."
+                                : "Paste a playlist or credentials to auto-detect, or pick a connection mode."}
+                        </p>
+                    </div>
 
-                <div
-                    class="relative mt-7 flex flex-wrap items-center gap-7 border-b border-white/[0.08]"
-                    role="tablist"
-                    aria-label="Source type"
-                >
-                    {TABS.map(({ id, label, Icon }) => {
-                        const active = tab === id
-                        const focused = focusArea === "tabs" && active
-                        return (
-                            <button
-                                key={id}
-                                ref={(el) => {
-                                    tabRefs.current[id] = el
-                                }}
-                                type="button"
-                                role="tab"
-                                aria-selected={active}
-                                data-focused={focused ? "true" : undefined}
-                                disabled={loading}
-                                onClick={() => switchTab(id)}
-                                class={cn(
-                                    "-mb-px flex cursor-pointer items-center gap-2 pb-3.5 text-[15px] font-medium transition-[transform,color] duration-[200ms] ease-[var(--ease-tv)] select-none disabled:opacity-50",
-                                    active ? "text-white" : "text-text-3 hover:text-text-2",
-                                    focused && "scale-[1.03] text-white",
-                                )}
-                            >
-                                <Icon size={17} />
-                                <span>{label}</span>
-                            </button>
-                        )
-                    })}
-                    {tabBar && tabBar.width > 0 && (
-                        <span
-                            aria-hidden="true"
-                            class="pointer-events-none absolute -bottom-px left-0 h-[2px] w-full origin-left bg-white transition-[transform,opacity] duration-[240ms] ease-[var(--ease-tv)] will-change-transform"
-                            style={{
-                                transform: `translate3d(${tabBar.left}px, 0, 0) scaleX(${tabBar.width / 100})`,
-                                width: "100px",
-                            }}
-                        />
-                    )}
-                </div>
-
-                <div
-                    key={tab}
-                    class={cn(
-                        "mt-7 min-h-[296px] py-1 px-1.5 -mx-1.5",
-                        tabDir === "right" ? "tv-panel-right" : "tv-panel-left",
-                    )}
-                >
-                    {tab === "quick" && (
-                        <div class="flex flex-col gap-4">
-                            <Field
-                                label="Name (optional)"
-                                value={name}
-                                onInput={setName}
-                                placeholder="My playlist"
-                                disabled={loading}
-                                focused={focusArea === "inputs" && focusInput === 0}
-                                inputRef={refFor(0)}
-                                onFocus={focusFor(0)}
-                            />
-                            <Field
-                                label="Paste anything"
-                                value={quickText}
-                                onInput={setQuickText}
-                                placeholder="Paste an M3U URL, #EXTM3U playlist, Xtream credentials or Stalker MAC"
-                                multiline
-                                disabled={loading}
-                                focused={focusArea === "inputs" && focusInput === 1}
-                                inputRef={refFor(1)}
-                                onFocus={focusFor(1)}
-                            />
-                            <div role="status" data-testid="quick-detection" class="min-h-[28px]">
-                                {"error" in quickResult ? (
-                                    <span
-                                        class={cn(
-                                            "text-[13px]",
-                                            quickHasText ? "text-warn" : "text-text-3",
-                                        )}
-                                    >
-                                        {quickResult.error}
-                                    </span>
-                                ) : (
-                                    <span class="text-[13px] text-text-2">
-                                        {detectionLabel(quickResult.list)}
-                                    </span>
-                                )}
-                            </div>
-                            {renderProxyField(2)}
-                        </div>
-                    )}
-
-                    {tab === "m3u" && (
-                        <div class="flex flex-col gap-4">
-                            <Field
-                                label="Name (optional)"
-                                value={name}
-                                onInput={setName}
-                                placeholder="My playlist"
-                                disabled={loading}
-                                focused={focusArea === "inputs" && focusInput === 0}
-                                inputRef={refFor(0)}
-                                onFocus={focusFor(0)}
-                            />
-                            <Field
-                                label="Playlist URL"
-                                type="url"
-                                value={m3uUrl}
-                                onInput={setM3uUrl}
-                                placeholder="https://example.com/playlist.m3u8"
-                                disabled={loading}
-                                focused={focusArea === "inputs" && focusInput === 1}
-                                inputRef={refFor(1)}
-                                onFocus={focusFor(1)}
-                            />
-                            <p class="text-[13px] text-text-3">
-                                Works with M3U, M3U8 and Xtream-compatible playlist links.
-                            </p>
-                            {renderProxyField(2)}
-                        </div>
-                    )}
-
-                    {tab === "xtream" && (
-                        <div class="flex flex-col gap-4">
-                            <Field
-                                label="Name (optional)"
-                                value={name}
-                                onInput={setName}
-                                placeholder="My Xtream portal"
-                                disabled={loading}
-                                focused={focusArea === "inputs" && focusInput === 0}
-                                inputRef={refFor(0)}
-                                onFocus={focusFor(0)}
-                            />
-                            <Field
-                                label="Server URL"
-                                type="url"
-                                value={xtreamUrl}
-                                onInput={setXtreamUrl}
-                                placeholder="https://panel.example.com"
-                                disabled={loading}
-                                focused={focusArea === "inputs" && focusInput === 1}
-                                inputRef={refFor(1)}
-                                onFocus={focusFor(1)}
-                            />
-                            <div class="grid grid-cols-2 gap-4">
-                                <Field
-                                    label="Username"
-                                    value={xtreamUser}
-                                    onInput={setXtreamUser}
-                                    placeholder="username"
-                                    disabled={loading}
-                                    focused={focusArea === "inputs" && focusInput === 2}
-                                    inputRef={refFor(2)}
-                                    onFocus={focusFor(2)}
-                                />
-                                <Field
-                                    label="Password"
-                                    type="password"
-                                    value={xtreamPass}
-                                    onInput={setXtreamPass}
-                                    placeholder="password"
-                                    disabled={loading}
-                                    focused={focusArea === "inputs" && focusInput === 3}
-                                    inputRef={refFor(3)}
-                                    onFocus={focusFor(3)}
-                                />
-                            </div>
-                            {renderProxyField(4)}
-                        </div>
-                    )}
-
-                    {tab === "stalker" && (
-                        <div class="flex flex-col gap-4">
-                            <Field
-                                label="Name (optional)"
-                                value={name}
-                                onInput={setName}
-                                placeholder="My Stalker portal"
-                                disabled={loading}
-                                focused={focusArea === "inputs" && focusInput === 0}
-                                inputRef={refFor(0)}
-                                onFocus={focusFor(0)}
-                            />
-                            <Field
-                                label="Portal URL"
-                                type="url"
-                                value={stalkerUrl}
-                                onInput={setStalkerUrl}
-                                placeholder="http://portal.example.com"
-                                disabled={loading}
-                                focused={focusArea === "inputs" && focusInput === 1}
-                                inputRef={refFor(1)}
-                                onFocus={focusFor(1)}
-                            />
-                            <Field
-                                label="MAC Address"
-                                value={stalkerMac}
-                                onInput={setStalkerMac}
-                                placeholder="00:1A:79:XX:XX:XX"
-                                disabled={loading}
-                                focused={focusArea === "inputs" && focusInput === 2}
-                                inputRef={refFor(2)}
-                                onFocus={focusFor(2)}
-                            />
-                            <p class="text-[13px] text-text-3">
-                                Use the same MAC address your provider has authorised.
-                            </p>
-                            {renderProxyField(3)}
-                        </div>
-                    )}
-                </div>
-
-                {error && (
                     <div
-                        role="alert"
-                        class="mt-4 flex items-start gap-3 rounded-[10px] bg-danger/12 px-4 py-3 text-[14px] text-danger"
+                        class="relative flex flex-wrap items-center gap-8 border-b border-line px-10"
+                        role="tablist"
+                        aria-label="Source type"
                     >
-                        <AlertCircle size={18} class="mt-0.5 shrink-0" />
-                        <span class="break-words">{error}</span>
-                    </div>
-                )}
-
-                {loading && (
-                    <div class="mt-4 flex flex-col gap-2">
-                        <div class="flex items-center justify-between gap-3 text-[14px] text-text-2">
-                            <span class="flex items-center gap-2">
-                                <Loader2 size={16} class="animate-spin" />
-                                {progress?.label ?? "Testing source…"}
-                            </span>
-                            {typeof progress?.count === "number" && (
-                                <span class="tabular-nums text-text-3">
-                                    {progress.count.toLocaleString()} channels
-                                </span>
+                        {TABS.map(({ id, label, Icon }) => {
+                            const active = tab === id
+                            const focused = focusArea === "tabs" && active
+                            return (
+                                <button
+                                    key={id}
+                                    ref={(el) => {
+                                        tabRefs.current[id] = el
+                                    }}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={active}
+                                    data-focused={focused ? "true" : undefined}
+                                    disabled={loading}
+                                    onClick={() => switchTab(id)}
+                                    class={cn(
+                                        "-mb-px flex cursor-pointer items-center gap-2.5 pb-4 pt-1 text-[17px] font-medium tracking-[-0.015em] transition-colors duration-[220ms] ease-[var(--ease-tv)] select-none disabled:opacity-50",
+                                        focused
+                                            ? "text-text"
+                                            : active
+                                              ? "text-text"
+                                              : "text-text-3 hover:text-text-2",
+                                    )}
+                                >
+                                    <Icon size={18} class={cn(focused && "text-accent")} />
+                                    <span>{label}</span>
+                                </button>
+                            )
+                        })}
+                        <span
+                            ref={tabIndicatorRef}
+                            aria-hidden="true"
+                            class={cn(
+                                "pointer-events-none absolute -bottom-px left-0 h-[2px] w-[100px] origin-left transition-colors duration-[220ms] ease-[var(--ease-tv)] will-change-transform",
+                                focusArea === "tabs" ? "bg-accent" : "bg-text",
                             )}
-                        </div>
-                        <div class="h-1 w-full overflow-hidden rounded-full bg-white/10">
-                            <div class="h-full w-1/2 animate-pulse rounded-full bg-white" />
-                        </div>
+                        />
                     </div>
-                )}
 
-                <div class="mt-7 flex flex-wrap items-center justify-end gap-3 border-t border-white/[0.06] pt-5">
-                    <Button
-                        variant="ghost"
-                        size="lg"
-                        focused={focusArea === "footer" && footerFocus === "cancel"}
-                        onClick={closeModal}
-                    >
-                        Cancel
-                    </Button>
-                    {canSaveUntested && (
+                    <div class="h-[540px] max-h-[calc(100vh-20rem)] overflow-y-auto px-10 py-7">
+                        <div class="flex flex-col gap-5">
+                            <Field
+                                label="Name (optional)"
+                                value={name}
+                                onInput={setName}
+                                placeholder={
+                                    tab === "xtream"
+                                        ? "My Xtream portal"
+                                        : tab === "stalker"
+                                          ? "My Stalker portal"
+                                          : "My playlist"
+                                }
+                                disabled={loading}
+                                focused={focusArea === "inputs" && focusInput === 0}
+                                inputRef={refFor(0)}
+                                onFocus={focusFor(0)}
+                            />
+
+                            <div data-source-mode-fields="" class="flex flex-col gap-5">
+                                {tab === "quick" && (
+                                    <>
+                                        <Field
+                                            label="Paste anything"
+                                            value={quickText}
+                                            onInput={setQuickText}
+                                            placeholder="Paste an M3U URL, #EXTM3U playlist, Xtream credentials or Stalker MAC"
+                                            multiline
+                                            mono
+                                            disabled={loading}
+                                            focused={focusArea === "inputs" && focusInput === 1}
+                                            inputRef={refFor(1)}
+                                            onFocus={focusFor(1)}
+                                        />
+                                        <div
+                                            role="status"
+                                            data-testid="quick-detection"
+                                            class={cn(
+                                                "flex min-h-[44px] items-center gap-2.5 rounded-[10px] border px-4 py-2.5 text-[15px] tracking-[-0.015em]",
+                                                "error" in quickResult
+                                                    ? quickHasText
+                                                        ? "border-warn/35 bg-warn/10 text-warn"
+                                                        : "border-line bg-surface text-text-3"
+                                                    : "border-ok/35 bg-ok/10 text-ok",
+                                            )}
+                                        >
+                                            <span
+                                                aria-hidden="true"
+                                                class={cn(
+                                                    "h-2 w-2 shrink-0 rounded-full",
+                                                    "error" in quickResult
+                                                        ? quickHasText
+                                                            ? "bg-warn"
+                                                            : "bg-text-3"
+                                                        : "bg-ok",
+                                                )}
+                                            />
+                                            <span>
+                                                {"error" in quickResult
+                                                    ? quickResult.error
+                                                    : detectionLabel(quickResult.list)}
+                                            </span>
+                                        </div>
+                                    </>
+                                )}
+
+                                {tab === "m3u" && (
+                                    <>
+                                        <Field
+                                            label="Playlist URL"
+                                            type="url"
+                                            mono
+                                            value={m3uUrl}
+                                            onInput={setM3uUrl}
+                                            placeholder="https://example.com/playlist.m3u8"
+                                            disabled={loading}
+                                            focused={focusArea === "inputs" && focusInput === 1}
+                                            inputRef={refFor(1)}
+                                            onFocus={focusFor(1)}
+                                        />
+                                        <p class="text-[14px] tracking-[-0.015em] text-text-3">
+                                            Works with M3U, M3U8 and Xtream-compatible playlist
+                                            links.
+                                        </p>
+                                    </>
+                                )}
+
+                                {tab === "xtream" && (
+                                    <>
+                                        <Field
+                                            label="Server URL"
+                                            type="url"
+                                            mono
+                                            value={xtreamUrl}
+                                            onInput={setXtreamUrl}
+                                            placeholder="https://panel.example.com"
+                                            disabled={loading}
+                                            focused={focusArea === "inputs" && focusInput === 1}
+                                            inputRef={refFor(1)}
+                                            onFocus={focusFor(1)}
+                                        />
+                                        <div class="grid grid-cols-2 gap-5">
+                                            <Field
+                                                label="Username"
+                                                mono
+                                                value={xtreamUser}
+                                                onInput={setXtreamUser}
+                                                placeholder="username"
+                                                disabled={loading}
+                                                focused={focusArea === "inputs" && focusInput === 2}
+                                                inputRef={refFor(2)}
+                                                onFocus={focusFor(2)}
+                                            />
+                                            <Field
+                                                label="Password"
+                                                type="password"
+                                                mono
+                                                value={xtreamPass}
+                                                onInput={setXtreamPass}
+                                                placeholder="password"
+                                                disabled={loading}
+                                                focused={focusArea === "inputs" && focusInput === 3}
+                                                inputRef={refFor(3)}
+                                                onFocus={focusFor(3)}
+                                            />
+                                        </div>
+                                    </>
+                                )}
+
+                                {tab === "stalker" && (
+                                    <>
+                                        <Field
+                                            label="Portal URL"
+                                            type="url"
+                                            mono
+                                            value={stalkerUrl}
+                                            onInput={setStalkerUrl}
+                                            placeholder="http://portal.example.com"
+                                            disabled={loading}
+                                            focused={focusArea === "inputs" && focusInput === 1}
+                                            inputRef={refFor(1)}
+                                            onFocus={focusFor(1)}
+                                        />
+                                        <Field
+                                            label="MAC Address"
+                                            mono
+                                            value={stalkerMac}
+                                            onInput={setStalkerMac}
+                                            placeholder="00:1A:79:XX:XX:XX"
+                                            disabled={loading}
+                                            focused={focusArea === "inputs" && focusInput === 2}
+                                            inputRef={refFor(2)}
+                                            onFocus={focusFor(2)}
+                                        />
+                                        <p class="text-[14px] tracking-[-0.015em] text-text-3">
+                                            Use the same MAC address your provider has authorised.
+                                        </p>
+                                    </>
+                                )}
+                            </div>
+
+                            <div data-source-proxy-field="">{renderProxyField(inputCount - 1)}</div>
+                        </div>
+
+                        {(error || loading) && (
+                            <div ref={feedbackRef} class="mt-5 flex flex-col gap-3">
+                                {error && (
+                                    <div
+                                        role="alert"
+                                        class="flex items-start gap-3 rounded-[10px] border border-danger/35 bg-danger/10 px-4 py-3 text-[15px] text-danger"
+                                    >
+                                        <AlertCircle size={18} class="mt-0.5 shrink-0" />
+                                        <span class="break-words">{error}</span>
+                                    </div>
+                                )}
+
+                                {loading && (
+                                    <div class="flex flex-col gap-2.5 rounded-[10px] border border-line bg-surface px-4 py-3.5">
+                                        <div class="flex items-center justify-between gap-3 text-[15px] text-text-2">
+                                            <span class="flex items-center gap-2.5">
+                                                <Loader2
+                                                    size={16}
+                                                    class="animate-spin text-accent"
+                                                />
+                                                {progress?.label ?? "Testing source…"}
+                                            </span>
+                                            {typeof progress?.count === "number" && (
+                                                <span class="tabular-nums text-text-3">
+                                                    {progress.count.toLocaleString()} channels
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div class="h-1 w-full overflow-hidden rounded-full bg-surface-3">
+                                            <div class="h-full w-1/2 animate-pulse rounded-full bg-accent" />
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-end gap-3.5 border-t border-line px-10 py-6">
                         <Button
-                            variant="secondary"
+                            variant="ghost"
                             size="lg"
-                            focused={focusArea === "footer" && footerFocus === "saveUntested"}
-                            disabled={loading}
-                            onClick={handleSaveUntested}
+                            class="h-13 rounded-full border border-line-2 px-7 text-[17px] tracking-[-0.015em]"
+                            focused={focusArea === "footer" && footerFocus === "cancel"}
+                            onClick={closeModal}
                         >
-                            Save Without Testing
+                            Cancel
                         </Button>
-                    )}
-                    <Button
-                        variant="primary"
-                        size="lg"
-                        focused={focusArea === "footer" && footerFocus === "submit"}
-                        disabled={loading}
-                        onClick={() => void handleSubmit()}
-                    >
-                        {loading && <Loader2 size={18} class="animate-spin" />}
-                        {initial ? "Save Changes" : "Test & Save"}
-                    </Button>
+                        {canSaveUntested && (
+                            <Button
+                                variant="secondary"
+                                size="lg"
+                                class="h-13 rounded-full border border-line-3 bg-surface-2 px-7 text-[17px] tracking-[-0.015em]"
+                                focused={focusArea === "footer" && footerFocus === "saveUntested"}
+                                disabled={loading}
+                                onClick={handleSaveUntested}
+                            >
+                                Save Without Testing
+                            </Button>
+                        )}
+                        <Button
+                            variant="primary"
+                            size="lg"
+                            class="h-13 rounded-full px-8 text-[17px] tracking-[-0.015em]"
+                            focused={focusArea === "footer" && footerFocus === "submit"}
+                            disabled={loading}
+                            onClick={() => void handleSubmit()}
+                        >
+                            {loading && <Loader2 size={18} class="animate-spin" />}
+                            {displayInitial ? "Save Changes" : "Test & Save"}
+                        </Button>
+                    </div>
                 </div>
             </div>
         </div>

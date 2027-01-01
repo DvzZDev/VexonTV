@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AddSourceModal } from "../components/AddSourceModal"
 import { PhoneSyncModal } from "../components/PhoneSyncModal"
 import { contentFocus, focusZone, handleRemoteKey, modalOpen } from "../core/focus"
+import { resetLibraryState, setProxyUrl } from "../core/library"
 import {
     addSource,
     refreshSource,
@@ -57,6 +58,7 @@ function press(key: string): void {
 
 beforeEach(() => {
     localStorage.clear()
+    resetLibraryState()
     resetSourcesState()
     contentFocus.value = {}
     focusZone.value = "content"
@@ -251,6 +253,47 @@ describe("SourcesScreen", () => {
         expect(onEditSource).toHaveBeenCalledTimes(1)
         expect(onEditSource.mock.calls[0]?.[0]).toMatchObject({ id: source.id })
     })
+
+    it("shows a proxy flag when a source or global proxy is enabled", () => {
+        const direct = addSource({
+            name: "Direct",
+            kind: "m3u",
+            source: "url",
+            url: "https://direct.example/a.m3u8",
+        })
+        const proxied = addSource({
+            name: "Proxied",
+            kind: "m3u",
+            source: "url",
+            url: "https://proxied.example/b.m3u8",
+            proxyUrl: "https://relay.example.com/proxy",
+        })
+        const { container, rerender } = render(
+            <SourcesScreen onOpenAdd={vi.fn()} onOpenPhoneSync={vi.fn()} />,
+        )
+
+        const directRow = container.querySelector(`[data-source-id="${direct.id}"]`) as HTMLElement
+        const proxiedRow = container.querySelector(
+            `[data-source-id="${proxied.id}"]`,
+        ) as HTMLElement
+
+        expect(within(directRow).queryByTestId("source-proxy-flag")).toBeNull()
+        expect(within(proxiedRow).getByTestId("source-proxy-flag").textContent?.trim()).toBe(
+            "Proxy",
+        )
+
+        act(() => {
+            setProxyUrl("https://global-relay.example.com/proxy")
+        })
+        rerender(<SourcesScreen onOpenAdd={vi.fn()} onOpenPhoneSync={vi.fn()} />)
+
+        expect(within(directRow).getByTestId("source-proxy-flag").textContent?.trim()).toBe(
+            "Global proxy",
+        )
+        expect(within(proxiedRow).getByTestId("source-proxy-flag").textContent?.trim()).toBe(
+            "Proxy",
+        )
+    })
 })
 
 describe("AddSourceModal", () => {
@@ -398,6 +441,36 @@ describe("AddSourceModal", () => {
         expect(sources.value.find((entry) => entry.id === source.id)?.proxyUrl).toBeUndefined()
         expect(refreshMock).toHaveBeenCalledWith(source.id)
         expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it("navigates horizontally between Xtream username and password fields", () => {
+        const { getByLabelText } = render(
+            <AddSourceModal open initialTab="xtream" onClose={vi.fn()} />,
+        )
+        const userInput = getByLabelText("Username") as HTMLInputElement
+        const passInput = getByLabelText("Password") as HTMLInputElement
+        const proxyInput = getByLabelText("Proxy / Relay URL") as HTMLInputElement
+
+        act(() => press("ArrowDown")) // Name (0)
+        act(() => press("ArrowDown")) // Server URL (1)
+        act(() => press("ArrowDown")) // Username (2)
+        act(() => press("ArrowRight")) // Password (3)
+        act(() => press("Enter"))
+        expect(document.activeElement).toBe(passInput)
+
+        act(() => {
+            passInput.blur()
+        })
+        act(() => press("ArrowLeft")) // Username (2)
+        act(() => press("Enter"))
+        expect(document.activeElement).toBe(userInput)
+
+        act(() => {
+            userInput.blur()
+        })
+        act(() => press("ArrowDown")) // Proxy (4)
+        act(() => press("Enter"))
+        expect(document.activeElement).toBe(proxyInput)
     })
 })
 

@@ -1,5 +1,7 @@
-import { AlertCircle, Loader2, Plus, QrCode, RefreshCw } from "lucide-preact"
-import { useEffect, useRef, useState } from "preact/hooks"
+import { parseProxyUrl } from "@vexontv/shared"
+import { stagger } from "motion"
+import { AlertCircle, Loader2, Plus, QrCode, RefreshCw, Shield } from "lucide-preact"
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { QrMatrix } from "../components/QrMatrix"
 import { Button } from "../components/ui/Button"
 import { useLivePairSession } from "../components/useLivePairSession"
@@ -14,6 +16,7 @@ import {
     type ContentFocusPos,
     type Direction,
 } from "../core/focus"
+import { proxyUrl as globalProxyUrl } from "../core/library"
 import {
     activeSourceId,
     refreshSource,
@@ -24,7 +27,148 @@ import {
     totalChannels,
 } from "../core/sources"
 import { cn } from "../lib/cn"
+import { TV_DURATION, TV_EASE, motionAnimate, usePresence } from "../lib/motion"
 import type { Source, SourceKind } from "../types/domain"
+
+function ActiveSourceBadge({ active }: { active: boolean }) {
+    const presence = usePresence(active, Math.round(TV_DURATION.base * 1000))
+    const ref = useRef<HTMLSpanElement | null>(null)
+
+    useLayoutEffect(() => {
+        if (!presence.mounted || !ref.current) return
+        const handle =
+            presence.phase === "enter"
+                ? motionAnimate(
+                      ref.current,
+                      { opacity: [0, 1] },
+                      { duration: TV_DURATION.base, ease: TV_EASE },
+                  )
+                : motionAnimate(
+                      ref.current,
+                      { opacity: [1, 0] },
+                      { duration: TV_DURATION.fast, ease: TV_EASE },
+                  )
+        return () => handle.stop()
+    }, [presence.mounted, presence.phase])
+
+    if (!presence.mounted) return null
+
+    return (
+        <span
+            ref={ref}
+            aria-hidden={presence.phase === "exit" || undefined}
+            class="inline-flex shrink-0 items-center gap-1 rounded-full border border-ok/35 bg-gradient-to-r from-ok/20 via-ok/10 to-transparent px-2.5 py-0.5 text-[12px] font-semibold leading-tight tracking-[-0.01em] text-ok"
+        >
+            <span class="h-1.5 w-1.5 rounded-full bg-ok" />
+            Active
+        </span>
+    )
+}
+
+function CardActionsBar({
+    confirming,
+    isActive,
+    loading,
+    actionFocused,
+    onCancelDelete,
+    onConfirmDelete,
+    onUse,
+    onEdit,
+    onRefresh,
+    onRequestDelete,
+}: {
+    confirming: boolean
+    isActive: boolean
+    loading: boolean
+    actionFocused: (index: number) => boolean
+    onCancelDelete: () => void
+    onConfirmDelete: () => void
+    onUse: () => void
+    onEdit: () => void
+    onRefresh: () => void
+    onRequestDelete: () => void
+}) {
+    const ref = useRef<HTMLDivElement | null>(null)
+
+    useLayoutEffect(() => {
+        if (!ref.current) return
+        const handle = motionAnimate(
+            ref.current,
+            { opacity: [0, 1] },
+            { duration: TV_DURATION.base, ease: TV_EASE },
+        )
+        return () => handle.stop()
+    }, [confirming])
+
+    return (
+        <div class="mt-auto border-t border-line pt-6">
+            <div ref={ref} class="flex h-[48px] items-center gap-3">
+                {confirming ? (
+                    <>
+                        <Button
+                            variant="ghost"
+                            class="h-11 rounded-full border border-line-2 px-5 text-[16px] tracking-[-0.015em]"
+                            focused={actionFocused(0)}
+                            onClick={onCancelDelete}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            variant="danger"
+                            class="h-11 rounded-full border border-danger/40 px-5 text-[16px] tracking-[-0.015em]"
+                            focused={actionFocused(1)}
+                            onClick={onConfirmDelete}
+                        >
+                            Confirm Remove
+                        </Button>
+                    </>
+                ) : (
+                    <>
+                        <Button
+                            variant={isActive ? "ghost" : "secondary"}
+                            class={cn(
+                                "h-11 min-w-[104px] rounded-full px-6 text-[16px] tracking-[-0.015em]",
+                                isActive
+                                    ? "border border-line-2 text-text-2"
+                                    : "bg-accent/18 text-text border border-accent/45 hover:bg-accent/26",
+                            )}
+                            focused={actionFocused(0)}
+                            onClick={onUse}
+                        >
+                            {isActive ? "Active" : "Use"}
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            class="h-11 rounded-full border border-line-2 px-5 text-[16px] tracking-[-0.015em]"
+                            focused={actionFocused(1)}
+                            onClick={onEdit}
+                        >
+                            Edit
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            class="h-11 rounded-full border border-line-2 px-5 text-[16px] tracking-[-0.015em]"
+                            focused={actionFocused(2)}
+                            disabled={loading}
+                            onClick={onRefresh}
+                        >
+                            {loading && <RefreshCw size={16} class="animate-spin" />}
+                            Refresh
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            class="ml-auto h-11 rounded-full px-5 text-[16px] tracking-[-0.015em] hover:text-danger"
+                            focused={actionFocused(3)}
+                            onClick={onRequestDelete}
+                        >
+                            Remove
+                        </Button>
+                    </>
+                )}
+            </div>
+        </div>
+    )
+}
 
 const KIND_LABEL: Record<SourceKind, string> = {
     m3u: "M3U",
@@ -84,11 +228,40 @@ export function SourcesScreen({
     )
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
     const rowRefs = useRef<Record<string, HTMLDivElement | null>>({})
+    const gridRef = useRef<HTMLDivElement | null>(null)
+    const emptyRef = useRef<HTMLDivElement | null>(null)
     const handlerRef = useRef<(dir: Direction) => boolean>(() => false)
     const isModalOpen = modalOpen.value
     const zone = focusZone.value
     const [phoneActive, setPhoneActive] = useState(false)
     const live = useLivePairSession({ enabled: !isModalOpen && (count === 0 || phoneActive) })
+    const hasSources = count > 0
+
+    useLayoutEffect(() => {
+        if (!hasSources) {
+            if (!emptyRef.current) return
+            const handle = motionAnimate(
+                emptyRef.current,
+                { opacity: [0, 1], y: [8, 0] },
+                { duration: TV_DURATION.page, ease: TV_EASE },
+            )
+            return () => handle.stop()
+        }
+        const grid = gridRef.current
+        if (!grid) return
+        const cards = Array.from(grid.querySelectorAll<HTMLElement>("[data-source-id]"))
+        if (cards.length === 0) return
+        const handle = motionAnimate(
+            cards,
+            { opacity: [0, 1], y: [10, 0] },
+            {
+                duration: TV_DURATION.modal,
+                delay: stagger(0.04, { startDelay: 0.02 }),
+                ease: TV_EASE,
+            },
+        )
+        return () => handle.stop()
+    }, [hasSources])
 
     useEffect(() => {
         if (isModalOpen || !live.session) {
@@ -344,24 +517,24 @@ export function SourcesScreen({
                       ? "Code expired"
                       : "Couldn't load code"
         return (
-            <div class="min-h-full w-full flex items-center justify-center px-12 py-12">
-                <div class="w-full max-w-[1060px] grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-12 items-center">
+            <div class="min-h-full w-full flex items-center justify-center px-14 py-12">
+                <div
+                    ref={emptyRef}
+                    class="w-full max-w-[1220px] grid grid-cols-1 lg:grid-cols-[1.18fr_0.82fr] gap-14 items-center"
+                >
                     <div>
-                        <p class="text-[13px] font-medium tracking-[0.14em] uppercase text-text-3">
-                            Sources
-                        </p>
-                        <h1 class="font-display mt-5 text-[56px] font-semibold tracking-[-0.03em] leading-[1.04] text-text">
+                        <h1 class="font-display text-[56px] font-semibold tracking-[-0.03em] leading-[1.06] text-text">
                             Set up from your phone
                         </h1>
-                        <p class="mt-5 max-w-[520px] text-[19px] leading-relaxed text-text-2">
+                        <p class="mt-5 max-w-[560px] text-[21px] leading-[1.5] tracking-[-0.02em] text-text-2">
                             Scan the code with your phone camera to add your playlists — no remote
                             typing needed.
                         </p>
-                        <div class="mt-9 flex flex-wrap items-center gap-4">
+                        <div class="mt-10 flex flex-wrap items-center gap-4">
                             <Button
                                 variant="primary"
                                 size="lg"
-                                class="h-14 px-7 text-[18px]"
+                                class="h-14 rounded-full px-8 text-[18px] tracking-[-0.02em]"
                                 focused={isEmptyFocused(0)}
                                 onClick={() => handleEmptyClick(0)}
                             >
@@ -371,22 +544,25 @@ export function SourcesScreen({
                             <Button
                                 variant="secondary"
                                 size="lg"
-                                class="h-14 px-7 text-[18px]"
+                                class="h-14 rounded-full border border-line-3 bg-transparent px-8 text-[18px] tracking-[-0.02em] text-text hover:bg-surface-2"
                                 focused={isEmptyFocused(1)}
                                 onClick={() => handleEmptyClick(1)}
                             >
-                                <RefreshCw size={22} />
+                                <RefreshCw size={20} />
                                 New code
                             </Button>
                         </div>
-                        <p class="mt-8 text-[14px] text-text-3">M3U · Xtream · Stalker</p>
+                        <p class="mt-9 text-[16px] tracking-[-0.02em] text-text-3">
+                            M3U · Xtream · Stalker
+                        </p>
                     </div>
-                    <div class="rounded-2xl bg-modal/95 p-9 shadow-[0_24px_64px_rgba(0,0,0,0.55)] flex flex-col items-center text-center">
-                        <div class="relative w-[240px] h-[240px] rounded-xl bg-white p-4 flex items-center justify-center overflow-hidden shadow-[0_16px_40px_rgba(0,0,0,0.35)]">
+
+                    <div class="flex flex-col items-center rounded-[18px] border border-line-2 bg-panel px-10 py-11 text-center backdrop-blur-md">
+                        <div class="relative flex h-[256px] w-[256px] items-center justify-center overflow-hidden rounded-xl bg-white p-4">
                             {live.session && live.phase !== "loading" ? (
                                 <div
                                     class={cn(
-                                        "h-full w-full transition-opacity duration-200",
+                                        "h-full w-full transition-opacity duration-[240ms] ease-[var(--ease-tv)]",
                                         qrFailed && "opacity-25",
                                     )}
                                 >
@@ -401,7 +577,7 @@ export function SourcesScreen({
                         {live.session && (
                             <span
                                 data-testid="qr-code"
-                                class="mt-5 font-mono text-[26px] font-semibold leading-none tracking-[0.16em] text-white"
+                                class="mt-6 font-mono text-[32px] font-semibold leading-none tracking-[0.16em] text-text tabular-nums"
                             >
                                 {live.session.formattedCode}
                             </span>
@@ -410,28 +586,34 @@ export function SourcesScreen({
                             role="status"
                             data-testid="qr-status"
                             class={cn(
-                                "mt-4 inline-flex max-w-full items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] font-medium",
+                                "mt-5 inline-flex max-w-full items-center gap-2 rounded-full border px-4 py-1.5 text-[15px] font-medium tracking-[-0.015em]",
                                 live.phase === "error"
-                                    ? "bg-danger/12 text-danger"
+                                    ? "border-danger/40 bg-danger/12 text-danger"
                                     : live.phase === "expired"
-                                      ? "bg-warn/12 text-warn"
+                                      ? "border-warn/40 bg-warn/12 text-warn"
                                       : live.phase === "connected"
-                                        ? "bg-ok/12 text-ok"
-                                        : "bg-white/[0.08] text-text-2",
+                                        ? "border-ok/40 bg-ok/12 text-ok"
+                                        : "border-line-2 bg-surface text-text-2",
                             )}
                         >
                             {(live.phase === "loading" || live.syncingCount > 0) && (
-                                <Loader2 size={14} class="shrink-0 animate-spin" />
+                                <Loader2 size={15} class="shrink-0 animate-spin" />
                             )}
                             <span class="break-words">{statusText}</span>
                         </span>
                         {qrFailed && (
-                            <Button variant="secondary" class="mt-4" onClick={live.retry}>
-                                <RefreshCw size={15} />
+                            <Button
+                                variant="secondary"
+                                class="mt-5 h-11 rounded-full border border-line-3 bg-transparent px-6 text-[16px]"
+                                onClick={live.retry}
+                            >
+                                <RefreshCw size={16} />
                                 Try again
                             </Button>
                         )}
-                        <p class="mt-4 text-[14px] text-text-3">Changes sync instantly.</p>
+                        <p class="mt-5 text-[15px] tracking-[-0.015em] text-text-3">
+                            Changes sync instantly.
+                        </p>
                     </div>
                 </div>
             </div>
@@ -439,30 +621,27 @@ export function SourcesScreen({
     }
 
     return (
-        <div class="h-full w-full overflow-y-auto px-12">
-            <div class="mx-auto w-full max-w-[1600px]">
-                <div class="pt-12 pb-8 flex items-end justify-between gap-6">
+        <div class="h-full w-full overflow-y-auto px-14">
+            <div class="mx-auto w-full max-w-[1540px] pb-16">
+                <div class="pt-12 pb-9 flex flex-wrap items-end justify-between gap-6">
                     <div>
-                        <h1 class="font-display text-4xl font-semibold tracking-[-0.02em] text-text">
+                        <h1 class="font-display text-[48px] font-semibold tracking-[-0.03em] leading-[1.08] text-text">
                             Sources
                         </h1>
-                        <p class="mt-2 text-[15px] text-text-2">
+                        <p class="mt-2.5 text-[19px] tracking-[-0.02em] text-text-2 tabular-nums">
                             {count} saved · {totalChannels.value.toLocaleString()} live channels
                         </p>
                     </div>
-                    <div class="flex shrink-0 items-center gap-3">
+                    <div class="flex shrink-0 items-center gap-4">
                         <Button
                             variant="primary"
                             size="lg"
-                            class="h-14 px-7 text-[18px]"
+                            class="h-14 rounded-full px-8 text-[18px] tracking-[-0.02em]"
                             focused={isHeaderFocused(0)}
                             onClick={() => handleHeaderClick(0)}
                         >
                             {phoneActive ? (
-                                <span
-                                    aria-hidden="true"
-                                    class="h-2.5 w-2.5 rounded-full bg-emerald-500"
-                                />
+                                <span aria-hidden="true" class="h-2.5 w-2.5 rounded-full bg-ok" />
                             ) : (
                                 <QrCode size={21} />
                             )}
@@ -471,7 +650,7 @@ export function SourcesScreen({
                         <Button
                             variant="secondary"
                             size="lg"
-                            class="h-14 px-7 text-[18px]"
+                            class="h-14 rounded-full border border-line-3 bg-panel/80 px-8 text-[18px] tracking-[-0.02em] text-text backdrop-blur-md hover:bg-surface-2"
                             focused={isHeaderFocused(1)}
                             onClick={() => handleHeaderClick(1)}
                         >
@@ -481,7 +660,7 @@ export function SourcesScreen({
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 pb-16">
+                <div ref={gridRef} class="grid grid-cols-1 xl:grid-cols-2 gap-6">
                     {sources.value.map((source, rowIndex) => {
                         const status = sourceStatus.value[source.id] ?? {
                             status: "idle" as const,
@@ -494,6 +673,12 @@ export function SourcesScreen({
                         const actionFocused = (index: number): boolean =>
                             rowFocused && sub === index
                         const loading = status.status === "loading"
+                        const sourceProxy = parseProxyUrl(source.proxyUrl)
+                        const fallbackGlobalProxy = parseProxyUrl(globalProxyUrl.value)
+                        const activeProxy = sourceProxy ?? fallbackGlobalProxy
+                        const proxyInsecure = Boolean(
+                            activeProxy && /^http:\/\//i.test(activeProxy),
+                        )
                         return (
                             <div
                                 key={source.id}
@@ -502,124 +687,100 @@ export function SourcesScreen({
                                 }}
                                 data-source-id={source.id}
                                 class={cn(
-                                    "flex flex-col gap-6 rounded-2xl p-7 shadow-[0_16px_40px_rgba(0,0,0,0.38)] transition-[transform,background-color] duration-[180ms] ease-[var(--ease-tv)]",
+                                    "flex flex-col gap-6 rounded-[18px] border p-8 backdrop-blur-md transition-[background-color,border-color,box-shadow] duration-[260ms] ease-[var(--ease-tv)]",
                                     rowFocused
-                                        ? "bg-[#070a10]/82 scale-[1.01]"
-                                        : "bg-[#070a10]/58 hover:bg-[#070a10]/72",
+                                        ? "border-accent bg-modal/88 shadow-[inset_0_0_0_1px_var(--t-accent)]"
+                                        : isActive
+                                          ? "border-accent/55 bg-panel"
+                                          : "border-line-2 bg-panel hover:border-line-3",
                                 )}
                             >
-                                <div class="flex items-start justify-between gap-4">
-                                    <div class="min-w-0 flex-1">
-                                        <div class="truncate font-display text-[24px] font-semibold tracking-[-0.02em] text-white leading-tight">
-                                            {source.name || hostOf(source.url ?? source.origin)}
-                                        </div>
-                                        <div class="mt-2 truncate text-[15px] text-white/60">
-                                            <span class="font-medium uppercase tracking-[0.08em] text-[13px] text-white/80">
-                                                {KIND_LABEL[source.kind] ?? source.kind}
-                                            </span>
-                                            <span class="mx-2 text-white/25">·</span>
-                                            <span>{sourceEndpoint(source)}</span>
+                                <div class="flex flex-col">
+                                    <div class="flex h-7 items-center justify-between gap-4">
+                                        <span class="text-[14px] font-semibold tracking-[-0.015em] text-accent">
+                                            {KIND_LABEL[source.kind] ?? source.kind}
+                                        </span>
+                                        <div class="flex shrink-0 items-center gap-2">
+                                            {activeProxy && (
+                                                <span
+                                                    title={activeProxy}
+                                                    data-testid="source-proxy-flag"
+                                                    class={cn(
+                                                        "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px] font-semibold leading-tight tracking-[-0.01em]",
+                                                        proxyInsecure
+                                                            ? "border-warn/35 bg-gradient-to-r from-warn/20 via-warn/10 to-transparent text-warn"
+                                                            : "border-accent/30 bg-gradient-to-r from-accent/18 via-accent/8 to-transparent text-text-2",
+                                                    )}
+                                                >
+                                                    <Shield size={11} aria-hidden="true" />
+                                                    <span>
+                                                        {sourceProxy ? "Proxy" : "Global proxy"}
+                                                    </span>
+                                                </span>
+                                            )}
+                                            <ActiveSourceBadge active={isActive} />
                                         </div>
                                     </div>
-                                    {isActive && (
-                                        <span class="inline-flex shrink-0 items-center gap-2 pt-1.5 text-[13px] font-medium text-white/85">
-                                            <span class="h-2 w-2 rounded-full bg-ok" />
-                                            Active
-                                        </span>
-                                    )}
+                                    <div class="mt-2 truncate font-display text-[28px] font-semibold tracking-[-0.025em] text-text leading-[1.16]">
+                                        {source.name || hostOf(source.url ?? source.origin)}
+                                    </div>
+                                    <div class="mt-1.5 truncate text-[16px] tracking-[-0.015em] text-text-2">
+                                        {sourceEndpoint(source)}
+                                    </div>
                                 </div>
 
-                                <div class="min-h-[24px] flex flex-col justify-center">
+                                <div class="h-[58px] flex flex-col justify-center">
                                     {status.status === "loading" ? (
-                                        <div class="flex flex-col gap-2">
-                                            <div class="flex items-center justify-between gap-3 text-[14px] text-white/75">
+                                        <div class="flex flex-col gap-2.5">
+                                            <div class="flex items-center justify-between gap-3 text-[16px] tracking-[-0.015em] text-text-2">
                                                 <span class="truncate">
                                                     {status.progress?.label ?? "Loading"}
                                                 </span>
                                                 {typeof status.progress?.count === "number" && (
-                                                    <span class="tabular-nums text-white/55">
+                                                    <span class="tabular-nums text-text-3">
                                                         {status.progress.count.toLocaleString()} ch
                                                     </span>
                                                 )}
                                             </div>
-                                            <div class="h-1 w-full overflow-hidden rounded-full bg-white/10">
-                                                <div class="h-full w-1/2 animate-pulse rounded-full bg-white" />
+                                            <div class="h-1 w-full overflow-hidden rounded-full bg-surface-3">
+                                                <div class="h-full w-1/2 animate-pulse rounded-full bg-accent" />
                                             </div>
                                         </div>
                                     ) : status.status === "ready" ? (
-                                        <span class="text-[15px] text-white/70 tabular-nums">
-                                            {(status.count ?? 0).toLocaleString()} channels
-                                        </span>
+                                        <div class="flex items-baseline gap-2.5">
+                                            <span class="font-display text-[36px] font-normal tracking-[-0.03em] leading-none text-text tabular-nums">
+                                                {(status.count ?? 0).toLocaleString()}
+                                            </span>
+                                            <span class="text-[16px] tracking-[-0.015em] text-text-2">
+                                                channels
+                                            </span>
+                                        </div>
                                     ) : status.status === "error" ? (
-                                        <div class="flex items-start gap-2 text-[14px] text-danger">
-                                            <AlertCircle size={16} class="mt-0.5 shrink-0" />
+                                        <div class="flex items-start gap-2.5 text-[16px] text-danger">
+                                            <AlertCircle size={18} class="mt-0.5 shrink-0" />
                                             <span class="line-clamp-2 break-words">
                                                 {status.error || "Failed to load"}
                                             </span>
                                         </div>
                                     ) : (
-                                        <span class="text-[15px] text-white/45">
+                                        <span class="text-[17px] tracking-[-0.015em] text-text-3">
                                             Not loaded yet
                                         </span>
                                     )}
                                 </div>
 
-                                <div class="mt-auto flex items-center gap-2.5 border-t border-white/[0.08] pt-5">
-                                    {confirming ? (
-                                        <>
-                                            <Button
-                                                variant="ghost"
-                                                focused={actionFocused(0)}
-                                                onClick={() => cancelDelete(rowIndex)}
-                                            >
-                                                Cancel
-                                            </Button>
-                                            <Button
-                                                variant="danger"
-                                                focused={actionFocused(1)}
-                                                onClick={() => confirmDelete(source.id, rowIndex)}
-                                            >
-                                                Confirm Remove
-                                            </Button>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Button
-                                                variant={isActive ? "ghost" : "secondary"}
-                                                focused={actionFocused(0)}
-                                                onClick={() => handleUse(source, rowIndex)}
-                                            >
-                                                {isActive ? "Active" : "Use"}
-                                            </Button>
-                                            <Button
-                                                variant="ghost"
-                                                focused={actionFocused(1)}
-                                                onClick={() => handleEdit(source, rowIndex)}
-                                            >
-                                                Edit
-                                            </Button>
-                                            <Button
-                                                variant="ghost"
-                                                focused={actionFocused(2)}
-                                                disabled={loading}
-                                                onClick={() => handleRefresh(source, rowIndex)}
-                                            >
-                                                {loading && (
-                                                    <RefreshCw size={15} class="animate-spin" />
-                                                )}
-                                                Refresh
-                                            </Button>
-                                            <Button
-                                                variant="ghost"
-                                                class="ml-auto"
-                                                focused={actionFocused(3)}
-                                                onClick={() => requestDelete(rowIndex)}
-                                            >
-                                                Remove
-                                            </Button>
-                                        </>
-                                    )}
-                                </div>
+                                <CardActionsBar
+                                    confirming={confirming}
+                                    isActive={isActive}
+                                    loading={loading}
+                                    actionFocused={actionFocused}
+                                    onCancelDelete={() => cancelDelete(rowIndex)}
+                                    onConfirmDelete={() => confirmDelete(source.id, rowIndex)}
+                                    onUse={() => handleUse(source, rowIndex)}
+                                    onEdit={() => handleEdit(source, rowIndex)}
+                                    onRefresh={() => handleRefresh(source, rowIndex)}
+                                    onRequestDelete={() => requestDelete(rowIndex)}
+                                />
                             </div>
                         )
                     })}

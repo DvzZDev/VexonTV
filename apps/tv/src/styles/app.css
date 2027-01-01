@@ -39,7 +39,7 @@
     --font-sans: "Geist", "SamsungOne", "Samsung Sans", system-ui, sans-serif;
     --font-display: "Geist", "SamsungOne", "Samsung Sans", system-ui, sans-serif;
 
-    --ease-tv: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-tv: cubic-bezier(0.23, 1, 0.32, 1);
 
     --shadow-focus: var(--t-shadow-focus);
     --shadow-card-focus: var(--t-shadow-card-focus);
@@ -50,21 +50,21 @@
     background: var(--t-focus-bg);
     color: var(--t-focus-text);
     box-shadow: var(--t-shadow-focus);
-    transform: scale(1.02);
+    transform: scale(1.01);
     transition:
-        transform 160ms var(--ease-tv),
-        opacity 160ms var(--ease-tv),
-        background-color 160ms var(--ease-tv),
-        border-color 160ms var(--ease-tv),
-        color 160ms var(--ease-tv);
+        transform 240ms var(--ease-tv),
+        opacity 240ms var(--ease-tv),
+        background-color 240ms var(--ease-tv),
+        border-color 240ms var(--ease-tv),
+        color 240ms var(--ease-tv);
 }
 
 .tv-card-focused {
     background: var(--t-modal-bg);
     box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
     transition:
-        transform 180ms var(--ease-tv),
-        background-color 180ms var(--ease-tv);
+        transform 240ms var(--ease-tv),
+        background-color 240ms var(--ease-tv);
 }
 
 @keyframes tv-scrim-in {
@@ -79,7 +79,7 @@
 @keyframes tv-modal-in {
     from {
         opacity: 0;
-        transform: translate3d(0, 18px, 0) scale(0.975);
+        transform: translate3d(0, 10px, 0) scale(0.988);
     }
     to {
         opacity: 1;
@@ -112,7 +112,7 @@
 @keyframes tv-page-in {
     from {
         opacity: 0;
-        transform: translate3d(0, 18px, 0);
+        transform: translate3d(0, 8px, 0);
     }
     to {
         opacity: 1;
@@ -121,26 +121,26 @@
 }
 
 .tv-scrim-in {
-    animation: tv-scrim-in 260ms cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+    animation: tv-scrim-in 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
 .tv-modal-in {
-    animation: tv-modal-in 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: tv-modal-in 280ms cubic-bezier(0.23, 1, 0.32, 1) both;
     will-change: transform, opacity;
 }
 
 .tv-panel-right {
-    animation: tv-panel-from-right 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: tv-panel-from-right 320ms cubic-bezier(0.23, 1, 0.32, 1) both;
     will-change: transform, opacity;
 }
 
 .tv-panel-left {
-    animation: tv-panel-from-left 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: tv-panel-from-left 320ms cubic-bezier(0.23, 1, 0.32, 1) both;
     will-change: transform, opacity;
 }
 
 .tv-page-in {
-    animation: tv-page-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: tv-page-in 340ms cubic-bezier(0.23, 1, 0.32, 1) both;
     will-change: transform, opacity;
 }
 
@@ -165,6 +165,27 @@
 
 .tv-scroll::-webkit-scrollbar-thumb:hover {
     background: rgba(255, 255, 255, 0.28);
+}
+
+::view-transition-group(.tv-vt-scrim) {
+    z-index: 40;
+}
+
+::view-transition-group(.tv-vt-modal) {
+    z-index: 50;
+    background-color: var(--t-modal-bg);
+    border: 1px solid var(--t-line-2);
+    border-radius: 18px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62);
+}
+
+::view-transition-old(.tv-vt-modal),
+::view-transition-new(.tv-vt-modal) {
+    mix-blend-mode: normal;
+    object-fit: none !important;
+    object-position: left top !important;
+    width: 100% !important;
+    height: 100% !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

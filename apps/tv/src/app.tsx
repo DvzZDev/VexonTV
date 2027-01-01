@@ -29,6 +29,7 @@ import { initSources, sources } from "./core/sources"
 import { recoverSavedVolume } from "./core/tizen"
 import { availableUpdate, checkForUpdate, closeUpdateModal, updateModalOpen } from "./core/updates"
 import { cn } from "./lib/cn"
+import { runSourceModalViewTransition, supportsViewTransitions } from "./lib/motion"
 import { HomeScreen } from "./screens/HomeScreen"
 import { LiveTvScreen } from "./screens/LiveTvScreen"
 import { SettingsScreen } from "./screens/SettingsScreen"
@@ -41,7 +42,10 @@ export function App() {
     const hardware = player.hardware()
     const [addOpen, setAddOpen] = useState(false)
     const [editingSource, setEditingSource] = useState<Source | null>(null)
+    const [addUsesViewTransition, setAddUsesViewTransition] = useState(false)
     const [phoneSyncOpen, setPhoneSyncOpen] = useState(false)
+    const editingSourceIdRef = useRef<string | null>(null)
+    const addUsesVtRef = useRef(false)
 
     useEffect(() => {
         recoverSavedVolume()
@@ -76,18 +80,41 @@ export function App() {
     }, [])
 
     function openAddModal() {
+        editingSourceIdRef.current = null
+        addUsesVtRef.current = false
         setEditingSource(null)
+        setAddUsesViewTransition(false)
         setAddOpen(true)
     }
 
     function openEditSource(source: Source) {
-        setEditingSource(source)
-        setAddOpen(true)
+        const useVt = supportsViewTransitions()
+        editingSourceIdRef.current = source.id
+        addUsesVtRef.current = useVt
+        setAddUsesViewTransition(useVt)
+        runSourceModalViewTransition({
+            direction: "open",
+            sourceId: source.id,
+            update: () => {
+                setEditingSource(source)
+                setAddOpen(true)
+            },
+        })
     }
 
     function closeAddModal() {
+        const sourceId = editingSourceIdRef.current
+        if (addUsesVtRef.current && sourceId) {
+            runSourceModalViewTransition({
+                direction: "close",
+                sourceId,
+                update: () => {
+                    setAddOpen(false)
+                },
+            })
+            return
+        }
         setAddOpen(false)
-        setEditingSource(null)
     }
 
     function openPhoneSyncModal() {
@@ -192,7 +219,12 @@ export function App() {
                 </main>
             </div>
             {playing && <PlayerOverlay />}
-            <AddSourceModal open={addOpen} initial={editingSource} onClose={closeAddModal} />
+            <AddSourceModal
+                open={addOpen}
+                initial={editingSource}
+                managedByViewTransition={addUsesViewTransition}
+                onClose={closeAddModal}
+            />
             <PhoneSyncModal open={phoneSyncOpen} onClose={closePhoneSyncModal} />
             <UpdateModal
                 open={updateModalOpen.value}

@@ -8,6 +8,7 @@ import {
     type Direction,
 } from "../core/focus"
 import { cn } from "../lib/cn"
+import { TV_DURATION, TV_EASE, motionAnimate, useModalMotion } from "../lib/motion"
 import { QrMatrix } from "./QrMatrix"
 import { Button } from "./ui/Button"
 import { useLivePairSession } from "./useLivePairSession"
@@ -33,6 +34,8 @@ export function PhoneSyncModal({ open, onClose }: { open: boolean; onClose: () =
     const live = useLivePairSession({ enabled: open })
     const [footerFocus, setFooterFocus] = useState<FooterKey>("done")
     const handlerRef = useRef<(dir: Direction) => boolean>(() => false)
+    const statusRef = useRef<HTMLSpanElement | null>(null)
+    const modalMotion = useModalMotion(open)
 
     useEffect(() => {
         if (!open) return
@@ -47,6 +50,16 @@ export function PhoneSyncModal({ open, onClose }: { open: boolean; onClose: () =
         if (!open) return
         return registerZoneHandler("modal", (dir) => handlerRef.current(dir))
     }, [open])
+
+    useEffect(() => {
+        if (!modalMotion.mounted || !statusRef.current) return
+        const handle = motionAnimate(
+            statusRef.current,
+            { opacity: [0.45, 1], y: [3, 0] },
+            { duration: TV_DURATION.fast, ease: TV_EASE },
+        )
+        return () => handle.stop()
+    }, [live.phase, modalMotion.mounted])
 
     const qrFailed = live.phase === "expired" || live.phase === "error"
     const newCodeLabel = qrFailed ? "Try again" : "New code"
@@ -83,11 +96,16 @@ export function PhoneSyncModal({ open, onClose }: { open: boolean; onClose: () =
         return true
     }
 
-    if (!open) return null
+    if (!modalMotion.mounted) return null
 
     return (
         <div
-            class="tv-scrim-in fixed inset-0 z-50 flex items-center justify-center bg-[#020408]/88 p-8"
+            ref={modalMotion.scrimRef}
+            aria-hidden={modalMotion.exiting || undefined}
+            class={cn(
+                "fixed inset-0 z-50 flex items-center justify-center bg-bg/82 backdrop-blur-sm p-8",
+                modalMotion.exiting && "pointer-events-none",
+            )}
             role="dialog"
             aria-modal="true"
             aria-label="Manage on phone"
@@ -95,100 +113,114 @@ export function PhoneSyncModal({ open, onClose }: { open: boolean; onClose: () =
                 if (event.target === event.currentTarget) closeModal()
             }}
         >
-            <div class="tv-modal-in w-full max-w-[920px] rounded-2xl bg-modal px-10 py-9 shadow-[0_32px_90px_rgba(0,0,0,0.82)]">
-                <div class="flex flex-col sm:flex-row items-center gap-9">
-                    <div class="relative flex h-[240px] w-[240px] shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white p-4 shadow-[0_16px_40px_rgba(0,0,0,0.35)]">
-                        {live.session && live.phase !== "loading" ? (
-                            <div
-                                class={cn(
-                                    "h-full w-full transition-opacity duration-200",
-                                    qrFailed && "opacity-25",
-                                )}
-                            >
-                                <QrMatrix url={live.session.url} />
-                            </div>
-                        ) : live.phase === "loading" ? (
-                            <Loader2 size={56} class="animate-spin text-[#0b0e14]" />
-                        ) : (
-                            <AlertCircle size={64} class="text-[#0b0e14]" />
-                        )}
+            <div
+                ref={modalMotion.dialogRef}
+                class="w-full max-w-[960px] overflow-hidden rounded-[18px] border border-line-2 bg-modal/96 shadow-[0_24px_64px_rgba(0,0,0,0.68)]"
+            >
+                <div class="flex flex-col sm:flex-row items-center gap-10 px-10 py-10">
+                    <div class="flex flex-col items-center shrink-0">
+                        <div class="relative flex h-[256px] w-[256px] items-center justify-center overflow-hidden rounded-xl bg-white p-4">
+                            {live.session && live.phase !== "loading" ? (
+                                <div
+                                    class={cn(
+                                        "h-full w-full transition-opacity duration-[240ms] ease-[var(--ease-tv)]",
+                                        qrFailed && "opacity-25",
+                                    )}
+                                >
+                                    <QrMatrix url={live.session.url} />
+                                </div>
+                            ) : live.phase === "loading" ? (
+                                <Loader2 size={56} class="animate-spin text-[#0b0e14]" />
+                            ) : (
+                                <AlertCircle size={62} class="text-[#0b0e14]" />
+                            )}
+                        </div>
+                        <span
+                            ref={statusRef}
+                            role="status"
+                            data-testid="qr-status"
+                            class={cn(
+                                "mt-5 inline-flex max-w-full items-center gap-2 rounded-full border px-4 py-1.5 text-[15px] font-medium tracking-[-0.015em]",
+                                live.phase === "error"
+                                    ? "border-danger/40 bg-danger/12 text-danger"
+                                    : live.phase === "expired"
+                                      ? "border-warn/40 bg-warn/12 text-warn"
+                                      : live.phase === "connected"
+                                        ? "border-ok/40 bg-ok/12 text-ok"
+                                        : "border-line-2 bg-surface text-text-2",
+                            )}
+                        >
+                            {(live.phase === "loading" || live.syncingCount > 0) && (
+                                <Loader2 size={15} class="shrink-0 animate-spin" />
+                            )}
+                            <span class="break-words">{statusText}</span>
+                        </span>
                     </div>
+
                     <div class="flex min-w-0 flex-1 flex-col items-start text-left">
-                        <h2 class="font-display text-[30px] font-semibold tracking-[-0.025em] text-text leading-tight">
+                        <h2 class="font-display text-[34px] font-semibold tracking-[-0.03em] text-text leading-[1.12]">
                             Manage on phone
                         </h2>
-                        <p class="mt-2 max-w-[460px] text-[15px] leading-relaxed text-text-2">
+                        <p class="mt-2.5 max-w-[480px] text-[18px] leading-[1.45] tracking-[-0.015em] text-text-2">
                             Scan with your phone to add, rename, or remove playlists.
                         </p>
+
                         {live.session ? (
-                            <>
-                                <div class="mt-5 flex flex-wrap items-baseline gap-4">
+                            <div class="mt-6 flex min-h-[126px] w-full flex-col justify-center rounded-xl border border-line bg-surface px-6 py-5">
+                                <div class="flex flex-wrap items-baseline justify-between gap-4">
                                     <span
                                         data-testid="qr-code"
-                                        class="font-mono text-[38px] font-semibold leading-none tracking-[0.16em] text-white"
+                                        class="font-mono text-[42px] font-semibold leading-none tracking-[0.16em] text-text tabular-nums"
                                     >
                                         {live.session.formattedCode}
                                     </span>
-                                    <span class="text-[14px] tabular-nums text-text-3">
+                                    <span class="text-[16px] tabular-nums text-text-3">
                                         {formatCountdown(live.remainingMs)}
                                     </span>
                                 </div>
-                                <p class="mt-2.5 text-[14px] text-text-3">
+                                <div class="mt-3.5 border-t border-line pt-3 text-[15px] tracking-[-0.015em] text-text-3">
                                     Manual link:{" "}
                                     <span class="font-mono text-text-2">
                                         {manualSyncUrl(live.session.url)}
                                     </span>
-                                </p>
-                            </>
+                                </div>
+                            </div>
                         ) : (
-                            <p class="mt-5 text-[15px] text-text-3">
+                            <div class="mt-6 flex min-h-[126px] w-full items-center rounded-xl border border-line bg-surface px-6 py-5 text-[17px] text-text-3">
                                 {live.phase === "error"
                                     ? "Couldn't load a code"
                                     : "Preparing a code…"}
-                            </p>
+                            </div>
                         )}
-                        <span
-                            role="status"
-                            data-testid="qr-status"
-                            class={cn(
-                                "mt-4 inline-flex max-w-full items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] font-medium",
-                                live.phase === "error"
-                                    ? "bg-danger/12 text-danger"
-                                    : live.phase === "expired"
-                                      ? "bg-warn/12 text-warn"
-                                      : live.phase === "connected"
-                                        ? "bg-ok/12 text-ok"
-                                        : "bg-white/[0.08] text-text-2",
-                            )}
-                        >
-                            {(live.phase === "loading" || live.syncingCount > 0) && (
-                                <Loader2 size={14} class="shrink-0 animate-spin" />
-                            )}
-                            <span class="break-words">{statusText}</span>
-                        </span>
+
                         {live.recentChanges.length > 0 && (
                             <ul
                                 aria-label="Recent changes"
-                                class="mt-4 flex flex-col items-start gap-1.5"
+                                class="mt-5 flex w-full flex-col items-start gap-2 rounded-xl border border-line bg-surface px-5 py-3.5"
                             >
                                 {live.recentChanges.map((change, index) => (
                                     <li
                                         key={`${change}-${index}`}
-                                        class="flex max-w-full items-center gap-2 text-[14px] text-text-2"
+                                        class="flex max-w-full items-center gap-2.5 text-[16px] text-text-2"
                                     >
-                                        <Check size={15} class="shrink-0 text-ok" />
+                                        <Check size={16} class="shrink-0 text-ok" />
                                         <span class="truncate">{change}</span>
                                     </li>
                                 ))}
                             </ul>
                         )}
-                        <p class="mt-4 text-[13px] text-text-3">Changes sync instantly.</p>
+
+                        <p class="mt-5 text-[15px] tracking-[-0.015em] text-text-3">
+                            Changes sync instantly.
+                        </p>
                     </div>
                 </div>
-                <div class="mt-7 flex flex-wrap items-center justify-end gap-3 border-t border-white/[0.06] pt-5">
+
+                <div class="flex flex-wrap items-center justify-end gap-3.5 border-t border-line px-10 py-6">
                     <Button
                         variant="secondary"
                         size="lg"
+                        class="h-13 rounded-full border border-line-3 bg-transparent px-7 text-[17px] tracking-[-0.015em] text-text hover:bg-surface-2"
                         focused={footerFocus === "newCode"}
                         onClick={live.retry}
                     >
@@ -198,6 +230,7 @@ export function PhoneSyncModal({ open, onClose }: { open: boolean; onClose: () =
                     <Button
                         variant="primary"
                         size="lg"
+                        class="h-13 rounded-full px-8 text-[17px] tracking-[-0.015em]"
                         focused={footerFocus === "done"}
                         onClick={closeModal}
                     >
