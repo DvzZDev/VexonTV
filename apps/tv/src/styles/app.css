@@ -24,6 +24,9 @@
     --color-warn: var(--t-warn);
     --color-danger: var(--t-danger);
     --color-live: var(--t-live);
+    --color-primary-bg: var(--t-primary-bg);
+    --color-primary-text: var(--t-primary-text);
+    --color-primary-border: var(--t-primary-border);
     --color-focus-bg: var(--t-focus-bg);
     --color-focus-text: var(--t-focus-text);
     --color-focus-ring: var(--t-focus-ring);
@@ -46,25 +49,52 @@
     --shadow-panel: var(--t-shadow-panel);
 }
 
+/* Resting primary / preselected action & unified card surface — kept in @layer components so D-pad focus overrides cleanly. */
+@layer components {
+    .tv-pill-primary {
+        background: var(--t-primary-bg);
+        color: var(--t-primary-text);
+        border-color: var(--t-primary-border);
+    }
+
+    .tv-card {
+        background: var(--t-panel-bg);
+        border: 1px solid var(--t-line-2);
+        border-radius: 18px;
+        backdrop-filter: blur(12px);
+        transition:
+            transform 200ms var(--ease-tv),
+            background-color 200ms var(--ease-tv),
+            border-color 200ms var(--ease-tv),
+            box-shadow 200ms var(--ease-tv);
+    }
+}
+
 .tv-pill-focused {
     background: var(--t-focus-bg);
     color: var(--t-focus-text);
+    border-color: var(--t-focus-bg);
     box-shadow: var(--t-shadow-focus);
-    transform: scale(1.01);
+    transform: scale(1.02);
     transition:
-        transform 240ms var(--ease-tv),
-        opacity 240ms var(--ease-tv),
-        background-color 240ms var(--ease-tv),
-        border-color 240ms var(--ease-tv),
-        color 240ms var(--ease-tv);
+        transform 180ms var(--ease-tv),
+        opacity 180ms var(--ease-tv),
+        background-color 180ms var(--ease-tv),
+        border-color 180ms var(--ease-tv),
+        color 180ms var(--ease-tv),
+        box-shadow 180ms var(--ease-tv);
 }
 
 .tv-card-focused {
     background: var(--t-modal-bg);
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
+    border-color: var(--t-accent);
+    box-shadow: var(--t-shadow-card-focus);
+    transform: scale(1.03);
     transition:
-        transform 240ms var(--ease-tv),
-        background-color 240ms var(--ease-tv);
+        transform 200ms var(--ease-tv),
+        background-color 200ms var(--ease-tv),
+        border-color 200ms var(--ease-tv),
+        box-shadow 200ms var(--ease-tv);
 }
 
 @keyframes tv-scrim-in {

@@ -64,11 +64,12 @@ function NavRow({ item, globalIndex, expanded }: NavRowProps) {
             <span
                 aria-hidden="true"
                 class={cn(
-                    "w-12 h-12 rounded-[14px] relative flex items-center justify-center shrink-0 transition-[transform,background-color,color] duration-[170ms] ease-[var(--ease-tv)]",
-                    focused || active
-                        ? "bg-focus-bg text-focus-text shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
-                        : "bg-transparent text-white/60 group-hover:text-white/95",
-                    focused ? "scale-[1.07]" : "scale-100",
+                    "w-12 h-12 rounded-[14px] relative flex items-center justify-center shrink-0 transition-[transform,background-color,color,border-color,box-shadow] duration-[170ms] ease-[var(--ease-tv)]",
+                    focused
+                        ? "bg-focus-bg text-focus-text shadow-[var(--t-shadow-focus)] scale-[1.07]"
+                        : active
+                          ? "tv-pill-primary border shadow-[0_10px_28px_rgba(0,0,0,0.42)] scale-100"
+                          : "bg-transparent text-white/60 scale-100",
                 )}
             >
                 <Icon size={22} strokeWidth={1.9} aria-hidden="true" class="shrink-0" />
@@ -88,9 +89,11 @@ function NavRow({ item, globalIndex, expanded }: NavRowProps) {
                     expanded
                         ? "opacity-100 translate-x-0"
                         : "opacity-0 -translate-x-2.5 pointer-events-none",
-                    focused || active
-                        ? "font-semibold text-white"
-                        : "font-medium text-white/55 group-hover:text-white/90",
+                    focused
+                        ? "font-semibold text-accent"
+                        : active
+                          ? "font-semibold text-text"
+                          : "font-medium text-white/55",
                 )}
             >
                 <span>{item.label}</span>
@@ -124,7 +127,7 @@ function UpdateWarningRow({ update, expanded }: { update: UpdateInfo; expanded: 
                         "w-12 h-12 rounded-[14px] relative flex items-center justify-center shrink-0 transition-[transform,background-color,color] duration-[170ms] ease-[var(--ease-tv)]",
                         focused
                             ? "bg-warn text-[#0b0e14] scale-[1.07] shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
-                            : "bg-warn/12 text-warn group-hover:bg-warn/20 scale-100",
+                            : "bg-warn/12 text-warn scale-100",
                     )}
                 >
                     <AlertTriangle size={20} strokeWidth={2} aria-hidden="true" class="shrink-0" />
@@ -139,9 +142,7 @@ function UpdateWarningRow({ update, expanded }: { update: UpdateInfo; expanded: 
                         expanded
                             ? "opacity-100 translate-x-0"
                             : "opacity-0 -translate-x-2.5 pointer-events-none",
-                        focused
-                            ? "font-semibold text-white"
-                            : "font-medium text-warn/90 group-hover:text-warn",
+                        focused ? "font-semibold text-white" : "font-medium text-warn/90",
                     )}
                 >
                     <span>Update available</span>

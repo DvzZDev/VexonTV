@@ -23,11 +23,16 @@ body[data-theme="midnight"] {
     --t-warn: #f6c445;
     --t-danger: #f87171;
     --t-live: #ef4444;
-    --t-focus-bg: #f4f7fb;
-    --t-focus-text: #080a0f;
-    --t-focus-ring: rgba(244, 247, 251, 0.88);
-    --t-shadow-focus: 0 10px 30px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(255, 255, 255, 0.35);
-    --t-shadow-card-focus: 0 16px 40px rgba(0, 0, 0, 0.58), 0 0 0 2px rgba(244, 247, 251, 0.72);
+    --t-primary-bg: #f3f5f8;
+    --t-primary-text: #080a0f;
+    --t-primary-border: rgba(255, 255, 255, 0.22);
+    --t-focus-bg: #2563eb;
+    --t-focus-text: #ffffff;
+    --t-focus-ring: rgba(96, 165, 250, 0.92);
+    --t-shadow-focus:
+        0 12px 34px rgba(37, 99, 235, 0.36), 0 10px 28px rgba(0, 0, 0, 0.52),
+        0 0 0 2px rgba(147, 197, 253, 0.72);
+    --t-shadow-card-focus: 0 18px 44px rgba(0, 0, 0, 0.58), inset 0 0 0 1px var(--t-accent);
     --t-shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.62);
     --t-backdrop-opacity: 0.82;
     --t-backdrop-filter: saturate(0.95) contrast(1.06);
@@ -64,11 +69,14 @@ body[data-theme="obsidian"] {
     --t-warn: #fbbf24;
     --t-danger: #f87171;
     --t-live: #ef4444;
+    --t-primary-bg: #27272a;
+    --t-primary-text: #f7f7f8;
+    --t-primary-border: rgba(255, 255, 255, 0.34);
     --t-focus-bg: #ffffff;
     --t-focus-text: #060608;
-    --t-focus-ring: rgba(255, 255, 255, 0.92);
-    --t-shadow-focus: 0 10px 30px rgba(0, 0, 0, 0.65), 0 0 0 2px rgba(255, 255, 255, 0.4);
-    --t-shadow-card-focus: 0 16px 40px rgba(0, 0, 0, 0.68), 0 0 0 2px rgba(255, 255, 255, 0.78);
+    --t-focus-ring: rgba(255, 255, 255, 0.95);
+    --t-shadow-focus: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 0 2px rgba(255, 255, 255, 0.55);
+    --t-shadow-card-focus: 0 18px 44px rgba(0, 0, 0, 0.68), inset 0 0 0 1px var(--t-accent);
     --t-shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.72);
     --t-backdrop-opacity: 0.58;
     --t-backdrop-filter: saturate(0) contrast(1.08);
@@ -105,11 +113,16 @@ body[data-theme="aurora"] {
     --t-warn: #f6c445;
     --t-danger: #fb7185;
     --t-live: #f43f5e;
-    --t-focus-bg: #ecfdf9;
+    --t-primary-bg: #eef9f7;
+    --t-primary-text: #041312;
+    --t-primary-border: rgba(255, 255, 255, 0.24);
+    --t-focus-bg: #2dd4bf;
     --t-focus-text: #041312;
-    --t-focus-ring: rgba(45, 212, 191, 0.9);
-    --t-shadow-focus: 0 10px 30px rgba(0, 0, 0, 0.58), 0 0 0 2px rgba(45, 212, 191, 0.45);
-    --t-shadow-card-focus: 0 16px 40px rgba(0, 0, 0, 0.62), 0 0 0 2px rgba(45, 212, 191, 0.78);
+    --t-focus-ring: rgba(94, 234, 212, 0.92);
+    --t-shadow-focus:
+        0 12px 34px rgba(45, 212, 191, 0.32), 0 10px 28px rgba(0, 0, 0, 0.54),
+        0 0 0 2px rgba(153, 246, 228, 0.72);
+    --t-shadow-card-focus: 0 18px 44px rgba(0, 0, 0, 0.62), inset 0 0 0 1px var(--t-accent);
     --t-shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.65);
     --t-backdrop-opacity: 0.8;
     --t-backdrop-filter: hue-rotate(-14deg) saturate(1.16) contrast(1.05);
@@ -146,11 +159,16 @@ body[data-theme="amber"] {
     --t-warn: #febc06;
     --t-danger: #f87171;
     --t-live: #e04f16;
-    --t-focus-bg: #fff8e7;
+    --t-primary-bg: #f8f5ef;
+    --t-primary-text: #120d05;
+    --t-primary-border: rgba(255, 255, 255, 0.24);
+    --t-focus-bg: #febc06;
     --t-focus-text: #120d05;
-    --t-focus-ring: rgba(254, 188, 6, 0.9);
-    --t-shadow-focus: 0 10px 30px rgba(0, 0, 0, 0.62), 0 0 0 2px rgba(254, 188, 6, 0.45);
-    --t-shadow-card-focus: 0 16px 40px rgba(0, 0, 0, 0.64), 0 0 0 2px rgba(254, 188, 6, 0.78);
+    --t-focus-ring: rgba(253, 224, 71, 0.92);
+    --t-shadow-focus:
+        0 12px 34px rgba(254, 188, 6, 0.32), 0 10px 28px rgba(0, 0, 0, 0.56),
+        0 0 0 2px rgba(254, 240, 138, 0.7);
+    --t-shadow-card-focus: 0 18px 44px rgba(0, 0, 0, 0.64), inset 0 0 0 1px var(--t-accent);
     --t-shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.68);
     --t-backdrop-opacity: 0.76;
     --t-backdrop-filter: sepia(0.55) hue-rotate(-22deg) saturate(1.12) contrast(1.05);

@@ -7,10 +7,10 @@ const buttonVariants = cva(
     {
         variants: {
             variant: {
-                primary: "bg-focus-bg text-focus-text hover:opacity-92",
-                secondary: "bg-white/[0.09] text-text hover:bg-white/[0.14]",
-                ghost: "bg-transparent text-text-2 hover:bg-white/[0.07] hover:text-text",
-                danger: "bg-danger/15 text-danger hover:bg-danger/22",
+                primary: "tv-pill-primary border",
+                secondary: "bg-white/[0.09] text-text",
+                ghost: "bg-transparent text-text-2",
+                danger: "bg-danger/15 text-danger",
             },
             size: {
                 md: "h-10 px-4 text-sm",

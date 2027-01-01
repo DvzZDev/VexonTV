@@ -130,7 +130,7 @@ function CardActionsBar({
                                 "h-11 min-w-[104px] rounded-full px-6 text-[16px] tracking-[-0.015em]",
                                 isActive
                                     ? "border border-line-2 text-text-2"
-                                    : "bg-accent/18 text-text border border-accent/45 hover:bg-accent/26",
+                                    : "bg-accent/18 text-text border border-accent/45",
                             )}
                             focused={actionFocused(0)}
                             onClick={onUse}
@@ -157,7 +157,7 @@ function CardActionsBar({
                         </Button>
                         <Button
                             variant="ghost"
-                            class="ml-auto h-11 rounded-full px-5 text-[16px] tracking-[-0.015em] hover:text-danger"
+                            class="ml-auto h-11 rounded-full px-5 text-[16px] tracking-[-0.015em]"
                             focused={actionFocused(3)}
                             onClick={onRequestDelete}
                         >
@@ -544,7 +544,7 @@ export function SourcesScreen({
                             <Button
                                 variant="secondary"
                                 size="lg"
-                                class="h-14 rounded-full border border-line-3 bg-transparent px-8 text-[18px] tracking-[-0.02em] text-text hover:bg-surface-2"
+                                class="h-14 rounded-full border border-line-3 bg-transparent px-8 text-[18px] tracking-[-0.02em] text-text"
                                 focused={isEmptyFocused(1)}
                                 onClick={() => handleEmptyClick(1)}
                             >
@@ -650,7 +650,7 @@ export function SourcesScreen({
                         <Button
                             variant="secondary"
                             size="lg"
-                            class="h-14 rounded-full border border-line-3 bg-panel/80 px-8 text-[18px] tracking-[-0.02em] text-text backdrop-blur-md hover:bg-surface-2"
+                            class="h-14 rounded-full border border-line-3 bg-panel/80 px-8 text-[18px] tracking-[-0.02em] text-text backdrop-blur-md"
                             focused={isHeaderFocused(1)}
                             onClick={() => handleHeaderClick(1)}
                         >
@@ -687,12 +687,10 @@ export function SourcesScreen({
                                 }}
                                 data-source-id={source.id}
                                 class={cn(
-                                    "flex flex-col gap-6 rounded-[18px] border p-8 backdrop-blur-md transition-[background-color,border-color,box-shadow] duration-[260ms] ease-[var(--ease-tv)]",
+                                    "tv-card flex flex-col gap-6 p-8",
                                     rowFocused
-                                        ? "border-accent bg-modal/88 shadow-[inset_0_0_0_1px_var(--t-accent)]"
-                                        : isActive
-                                          ? "border-accent/55 bg-panel"
-                                          : "border-line-2 bg-panel hover:border-line-3",
+                                        ? "tv-card-focused scale-100"
+                                        : isActive && "border-accent/55",
                                 )}
                             >
                                 <div class="flex flex-col">
